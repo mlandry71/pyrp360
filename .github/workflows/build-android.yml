@@ -36,6 +36,9 @@ jobs:
             zlib1g-dev libncurses-dev libffi-dev \
             libssl-dev cmake
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK components
         run: |
           yes | sdkmanager --licenses
