@@ -3,7 +3,7 @@ name: Build PyRP360 APK
 on:
   push:
     branches:
-      - android-rebuild
+      - android_rebuild
   workflow_dispatch:
 
 jobs:
