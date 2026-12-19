@@ -36,6 +36,11 @@ jobs:
             zlib1g-dev libncurses-dev libffi-dev \
             libssl-dev cmake
 
+      - name: Install Android SDK components
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
