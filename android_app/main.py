@@ -9,6 +9,8 @@ from kivy.uix.button import Button
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
+from kivy.uix.popup import Popup
+from kivy.uix.textinput import TextInput
 
 
 class PyRP360App(App):
@@ -20,23 +22,27 @@ class PyRP360App(App):
 
         self.effect_values = {}
         self.selected_values = {}
+        self.active_effect_name = None
 
-        # Load previously saved settings
         self.settings_file = (
             Path(self.user_data_dir) / "effect_settings.json"
+        )
+
+        self.presets_file = (
+            Path(self.user_data_dir) / "named_presets.json"
         )
 
         self.settings_file.parent.mkdir(
             parents=True, exist_ok=True
         )
 
-        if self.settings_file.exists():
-            try:
-                self.effect_values = json.loads(
-                    self.settings_file.read_text()
-                )
-            except (json.JSONDecodeError, OSError):
-                self.effect_values = {}
+        self.effect_values = self.read_json(
+            self.settings_file, {}
+        )
+
+        self.named_presets = self.read_json(
+            self.presets_file, {}
+        )
 
         root = BoxLayout(
             orientation="vertical",
@@ -44,12 +50,39 @@ class PyRP360App(App):
             spacing=6
         )
 
-        root.add_widget(Label(
-            text="PyRP360 Effect Library",
-            font_size="23sp",
+        header = BoxLayout(
+            orientation="horizontal",
             size_hint_y=None,
-            height=45
+            height=48,
+            spacing=5
+        )
+
+        header.add_widget(Label(
+            text="PyRP360",
+            font_size="21sp"
         ))
+
+        save_button = Button(
+            text="Save",
+            size_hint_x=None,
+            width=85
+        )
+        save_button.bind(
+            on_release=lambda btn: self.save_preset_popup()
+        )
+        header.add_widget(save_button)
+
+        manage_button = Button(
+            text="Presets",
+            size_hint_x=None,
+            width=95
+        )
+        manage_button.bind(
+            on_release=lambda btn: self.manage_presets_popup()
+        )
+        header.add_widget(manage_button)
+
+        root.add_widget(header)
 
         effect_scroll = ScrollView(size_hint_y=0.42)
 
@@ -96,6 +129,14 @@ class PyRP360App(App):
 
         return root
 
+    def read_json(self, path, default):
+        try:
+            if path.exists():
+                return json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            pass
+        return default
+
     def save_settings(self):
         try:
             self.settings_file.write_text(
@@ -104,15 +145,195 @@ class PyRP360App(App):
         except OSError:
             pass
 
+    def save_named_presets(self):
+        try:
+            self.presets_file.write_text(
+                json.dumps(self.named_presets, indent=2)
+            )
+        except OSError:
+            pass
+
+    def save_preset_popup(self):
+
+        content = BoxLayout(
+            orientation="vertical",
+            padding=10,
+            spacing=10
+        )
+
+        content.add_widget(Label(
+            text="Enter a name for this preset:"
+        ))
+
+        name_input = TextInput(
+            hint_text="My Preset",
+            multiline=False,
+            size_hint_y=None,
+            height=48
+        )
+
+        content.add_widget(name_input)
+
+        message = Label(
+            text="",
+            size_hint_y=None,
+            height=30
+        )
+        content.add_widget(message)
+
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=48,
+            spacing=8
+        )
+
+        popup = Popup(
+            title="Save Preset",
+            content=content,
+            size_hint=(0.9, 0.45)
+        )
+
+        save_button = Button(text="Save")
+        cancel_button = Button(text="Cancel")
+
+        def save_preset(instance):
+            name = name_input.text.strip()
+
+            if not name:
+                message.text = "Please enter a name."
+                return
+
+            self.named_presets[name] = json.loads(
+                json.dumps(self.effect_values)
+            )
+
+            self.save_named_presets()
+            popup.dismiss()
+
+        save_button.bind(on_release=save_preset)
+        cancel_button.bind(
+            on_release=lambda instance: popup.dismiss()
+        )
+
+        buttons.add_widget(save_button)
+        buttons.add_widget(cancel_button)
+        content.add_widget(buttons)
+
+        popup.open()
+
+    def manage_presets_popup(self):
+
+        content = BoxLayout(
+            orientation="vertical",
+            padding=10,
+            spacing=10
+        )
+
+        names = sorted(self.named_presets)
+
+        if not names:
+            content.add_widget(Label(
+                text="No saved presets yet."
+            ))
+
+            close_button = Button(
+                text="Close",
+                size_hint_y=None,
+                height=48
+            )
+            content.add_widget(close_button)
+
+            popup = Popup(
+                title="My Presets",
+                content=content,
+                size_hint=(0.9, 0.4)
+            )
+
+            close_button.bind(
+                on_release=lambda instance: popup.dismiss()
+            )
+
+            popup.open()
+            return
+
+        content.add_widget(Label(
+            text="Select a saved preset:"
+        ))
+
+        preset_spinner = Spinner(
+            text=names[0],
+            values=names,
+            size_hint_y=None,
+            height=48
+        )
+
+        content.add_widget(preset_spinner)
+
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=48,
+            spacing=6
+        )
+
+        popup = Popup(
+            title="My Presets",
+            content=content,
+            size_hint=(0.9, 0.45)
+        )
+
+        load_button = Button(text="Load")
+        delete_button = Button(text="Delete")
+        close_button = Button(text="Close")
+
+        def load_preset(instance):
+            name = preset_spinner.text
+
+            if name not in self.named_presets:
+                return
+
+            self.effect_values = json.loads(
+                json.dumps(self.named_presets[name])
+            )
+
+            self.save_settings()
+
+            if self.active_effect_name:
+                self.show_effect(self.active_effect_name)
+
+            popup.dismiss()
+
+        def delete_preset(instance):
+            name = preset_spinner.text
+
+            if name in self.named_presets:
+                del self.named_presets[name]
+                self.save_named_presets()
+
+            popup.dismiss()
+
+        load_button.bind(on_release=load_preset)
+        delete_button.bind(on_release=delete_preset)
+        close_button.bind(
+            on_release=lambda instance: popup.dismiss()
+        )
+
+        buttons.add_widget(load_button)
+        buttons.add_widget(delete_button)
+        buttons.add_widget(close_button)
+
+        content.add_widget(buttons)
+
+        popup.open()
+
     def show_effect(self, name):
 
+        self.active_effect_name = name
         self.details.clear_widgets()
 
         self.selected_values = self.effect_values.setdefault(
             name, {}
         )
 
-        # Keep this effect's storage separate from other effects
         values_store = self.selected_values
 
         self.details.add_widget(Label(
@@ -139,7 +360,6 @@ class PyRP360App(App):
 
             kind = info["TYPE"]
 
-            # Dropdown parameters
             if kind == "list":
 
                 values = [
@@ -181,7 +401,6 @@ class PyRP360App(App):
                 row.add_widget(spinner)
                 controls.add_widget(row)
 
-            # Numeric parameters
             elif kind in ("integer", "float"):
 
                 minimum = info["MIN"]
@@ -198,14 +417,15 @@ class PyRP360App(App):
                         (minimum + maximum) / 2, 1
                     )
 
-                # Restore saved value or use midpoint
                 try:
                     initial = values_store.get(param, default)
                     initial = max(minimum, min(maximum, initial))
+
                     if kind == "integer":
                         initial = int(round(initial))
                     else:
                         initial = round(initial, 1)
+
                 except (TypeError, ValueError):
                     initial = default
 
