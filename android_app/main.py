@@ -85,7 +85,7 @@ class PyRP360App(App):
             height=35
         ))
 
-        scroll = ScrollView()
+        scroll = ScrollView(scroll_distance=40)
 
         controls = BoxLayout(
             orientation="vertical",
@@ -167,7 +167,7 @@ class PyRP360App(App):
                     step=step,
                     size_hint_y=None,
                     height=65,
-                    sensitivity="handle"
+                    sensitivity="all"
                 )
 
                 def update_value(widget, value, p=param,
