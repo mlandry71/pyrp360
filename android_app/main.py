@@ -25,6 +25,7 @@ class PyRP360App(App):
         self.selected_values = {}
         self.active_effect_name = None
         self.imported_preset = None
+        self.imported_enabled = {}
 
         self.settings_file = (
             Path(self.user_data_dir) / "effect_settings.json"
