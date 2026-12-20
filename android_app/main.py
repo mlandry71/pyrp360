@@ -18,9 +18,25 @@ class PyRP360App(App):
             Path(__file__).with_name("presets.json").read_text()
         )
 
-        # Store settings separately for each effect
         self.effect_values = {}
         self.selected_values = {}
+
+        # Load previously saved settings
+        self.settings_file = (
+            Path(self.user_data_dir) / "effect_settings.json"
+        )
+
+        self.settings_file.parent.mkdir(
+            parents=True, exist_ok=True
+        )
+
+        if self.settings_file.exists():
+            try:
+                self.effect_values = json.loads(
+                    self.settings_file.read_text()
+                )
+            except (json.JSONDecodeError, OSError):
+                self.effect_values = {}
 
         root = BoxLayout(
             orientation="vertical",
@@ -80,14 +96,24 @@ class PyRP360App(App):
 
         return root
 
+    def save_settings(self):
+        try:
+            self.settings_file.write_text(
+                json.dumps(self.effect_values, indent=2)
+            )
+        except OSError:
+            pass
+
     def show_effect(self, name):
 
         self.details.clear_widgets()
 
-        # Restore saved values or create storage for this effect
         self.selected_values = self.effect_values.setdefault(
             name, {}
         )
+
+        # Keep this effect's storage separate from other effects
+        values_store = self.selected_values
 
         self.details.add_widget(Label(
             text=name,
@@ -121,9 +147,8 @@ class PyRP360App(App):
                     for i in range(info["SIZE"])
                 ]
 
-                self.selected_values.setdefault(
-                    param, values[0]
-                )
+                if values_store.get(param) not in values:
+                    values_store[param] = values[0]
 
                 row = BoxLayout(
                     orientation="vertical",
@@ -138,16 +163,20 @@ class PyRP360App(App):
                 ))
 
                 spinner = Spinner(
-                    text=self.selected_values[param],
+                    text=values_store[param],
                     values=values,
                     size_hint_y=None,
                     height=48
                 )
 
-                spinner.bind(
-                    text=lambda widget, value, p=param:
-                    self.selected_values.update({p: value})
-                )
+                def update_spinner(
+                    widget, value,
+                    p=param, store=values_store
+                ):
+                    store[p] = value
+                    self.save_settings()
+
+                spinner.bind(text=update_spinner)
 
                 row.add_widget(spinner)
                 controls.add_widget(row)
@@ -161,20 +190,26 @@ class PyRP360App(App):
                 step = 1 if kind == "integer" else 0.1
 
                 if kind == "integer":
-                    initial = int(round(
+                    default = int(round(
                         (minimum + maximum) / 2
                     ))
                 else:
-                    initial = round(
+                    default = round(
                         (minimum + maximum) / 2, 1
                     )
 
                 # Restore saved value or use midpoint
-                self.selected_values.setdefault(
-                    param, initial
-                )
+                try:
+                    initial = values_store.get(param, default)
+                    initial = max(minimum, min(maximum, initial))
+                    if kind == "integer":
+                        initial = int(round(initial))
+                    else:
+                        initial = round(initial, 1)
+                except (TypeError, ValueError):
+                    initial = default
 
-                initial = self.selected_values[param]
+                values_store[param] = initial
 
                 row = BoxLayout(
                     orientation="vertical",
@@ -182,11 +217,10 @@ class PyRP360App(App):
                     height=85
                 )
 
+                unit = info.get("UNIT", "")
+
                 value_label = Label(
-                    text=(
-                        f"{param}: {initial} "
-                        f"{info.get('UNIT', '')}"
-                    ),
+                    text=f"{param}: {initial} {unit}",
                     size_hint_y=None,
                     height=30
                 )
@@ -207,7 +241,8 @@ class PyRP360App(App):
                     p=param,
                     label=value_label,
                     t=kind,
-                    unit=info.get("UNIT", "")
+                    u=unit,
+                    store=values_store
                 ):
 
                     if t == "integer":
@@ -215,9 +250,10 @@ class PyRP360App(App):
                     else:
                         value = round(value, 1)
 
-                    self.selected_values[p] = value
+                    store[p] = value
+                    label.text = f"{p}: {value} {u}"
 
-                    label.text = f"{p}: {value} {unit}"
+                    self.save_settings()
 
                 slider.bind(value=update_value)
 
