@@ -1,3 +1,4 @@
+
 import json
 from pathlib import Path
 
@@ -6,6 +7,8 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.slider import Slider
+from kivy.uix.spinner import Spinner
 
 
 class PyRP360App(App):
@@ -14,37 +17,27 @@ class PyRP360App(App):
         self.effects = json.loads(
             Path(__file__).with_name("presets.json").read_text()
         )
+        self.selected_values = {}
 
         root = BoxLayout(
             orientation="vertical",
             padding=10,
-            spacing=8
+            spacing=6
         )
 
         root.add_widget(Label(
             text="PyRP360 Effect Library",
             font_size="23sp",
             size_hint_y=None,
-            height=55
+            height=45
         ))
 
-        self.details = Label(
-            text="Select an effect to view its parameters.",
-            size_hint_y=None,
-            halign="left",
-            valign="top"
-        )
-        self.details.bind(
-            width=lambda obj, value:
-            setattr(obj, "text_size", (value, None))
-        )
-
-        scroll = ScrollView()
+        effect_scroll = ScrollView(size_hint_y=0.42)
 
         effect_list = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=4
+            spacing=3
         )
         effect_list.bind(
             minimum_height=effect_list.setter("height")
@@ -54,7 +47,7 @@ class PyRP360App(App):
             button = Button(
                 text=name,
                 size_hint_y=None,
-                height=48
+                height=42
             )
             button.bind(
                 on_release=lambda btn, n=name:
@@ -62,33 +55,142 @@ class PyRP360App(App):
             )
             effect_list.add_widget(button)
 
-        scroll.add_widget(effect_list)
+        effect_scroll.add_widget(effect_list)
+        root.add_widget(effect_scroll)
 
-        root.add_widget(scroll)
+        self.details = BoxLayout(
+            orientation="vertical",
+            size_hint_y=0.58,
+            spacing=6
+        )
+
+        self.details.add_widget(Label(
+            text="Select an effect above.",
+            size_hint_y=None,
+            height=35
+        ))
+
         root.add_widget(self.details)
 
         return root
 
     def show_effect(self, name):
-        params = self.effects[name]
-        lines = [name, ""]
+        self.details.clear_widgets()
+        self.selected_values = {}
 
-        for param, info in params.items():
-            if info["TYPE"] == "list":
+        self.details.add_widget(Label(
+            text=name,
+            font_size="19sp",
+            size_hint_y=None,
+            height=35
+        ))
+
+        scroll = ScrollView()
+
+        controls = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            spacing=10,
+            padding=5
+        )
+        controls.bind(
+            minimum_height=controls.setter("height")
+        )
+
+        for param, info in self.effects[name].items():
+
+            kind = info["TYPE"]
+
+            if kind == "list":
                 values = [
                     info[str(i)]
                     for i in range(info["SIZE"])
                 ]
-                description = ", ".join(values)
-            else:
-                description = (
-                    f'{info["MIN"]} to {info["MAX"]} '
-                    f'{info.get("UNIT", "")}'
+
+                self.selected_values[param] = values[0]
+
+                row = BoxLayout(
+                    orientation="vertical",
+                    size_hint_y=None,
+                    height=85
                 )
 
-            lines.append(f"{param}: {description}")
+                row.add_widget(Label(
+                    text=param,
+                    size_hint_y=None,
+                    height=30
+                ))
 
-        self.details.text = "\n".join(lines)
+                spinner = Spinner(
+                    text=values[0],
+                    values=values,
+                    size_hint_y=None,
+                    height=48
+                )
+
+                spinner.bind(
+                    text=lambda widget, value, p=param:
+                    self.selected_values.update({p: value})
+                )
+
+                row.add_widget(spinner)
+                controls.add_widget(row)
+
+            elif kind in ("integer", "float"):
+                minimum = info["MIN"]
+                maximum = info["MAX"]
+                step = 1 if kind == "integer" else 0.1
+
+                initial = minimum
+                self.selected_values[param] = initial
+
+                row = BoxLayout(
+                    orientation="vertical",
+                    size_hint_y=None,
+                    height=85
+                )
+
+                value_label = Label(
+                    text=f"{param}: {initial} {info.get('UNIT', '')}",
+                    size_hint_y=None,
+                    height=30
+                )
+
+                slider = Slider(
+                    min=minimum,
+                    max=maximum,
+                    value=initial,
+                    step=step,
+                    size_hint_y=None,
+                    height=45
+                )
+
+                def update_value(widget, value, p=param,
+                                 label=value_label, t=kind,
+                                 unit=info.get("UNIT", "")):
+                    if t == "integer":
+                        value = int(round(value))
+                    else:
+                        value = round(value, 1)
+
+                    self.selected_values[p] = value
+                    label.text = f"{p}: {value} {unit}"
+
+                slider.bind(value=update_value)
+
+                row.add_widget(value_label)
+                row.add_widget(slider)
+                controls.add_widget(row)
+
+            else:
+                controls.add_widget(Label(
+                    text=f"{param}: Not adjustable",
+                    size_hint_y=None,
+                    height=35
+                ))
+
+        scroll.add_widget(controls)
+        self.details.add_widget(scroll)
 
 
 if __name__ == "__main__":
