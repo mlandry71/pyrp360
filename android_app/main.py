@@ -24,6 +24,7 @@ class PyRP360App(App):
         self.effect_values = {}
         self.selected_values = {}
         self.active_effect_name = None
+        self.imported_preset = None
 
         self.settings_file = (
             Path(self.user_data_dir) / "effect_settings.json"
@@ -51,7 +52,6 @@ class PyRP360App(App):
             spacing=6
         )
 
-        # Header: title on its own row
         header = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
@@ -66,12 +66,11 @@ class PyRP360App(App):
             height=48
         ))
 
-        # Save and Presets buttons on separate row
         action_row = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
             height=48,
-            spacing=10
+            spacing=6
         )
 
         save_button = Button(text="Save")
@@ -84,8 +83,14 @@ class PyRP360App(App):
             on_release=lambda btn: self.manage_presets_popup()
         )
 
+        import_button = Button(text="Import")
+        import_button.bind(
+            on_release=lambda btn: self.import_sample_preset()
+        )
+
         action_row.add_widget(save_button)
         action_row.add_widget(manage_button)
+        action_row.add_widget(import_button)
 
         header.add_widget(action_row)
         root.add_widget(header)
@@ -159,6 +164,158 @@ class PyRP360App(App):
         except OSError:
             pass
 
+    def import_sample_preset(self):
+        sample_file = Path(__file__).with_name(
+            "test1.rp360p"
+        )
+
+        try:
+            data = json.loads(sample_file.read_text())
+            self.display_imported_preset(data)
+
+        except FileNotFoundError:
+            self.show_message(
+                "Import Error",
+                "The sample file was not included in the APK."
+            )
+
+        except (json.JSONDecodeError, OSError) as error:
+            self.show_message(
+                "Import Error",
+                f"Could not read the preset:\n{error}"
+            )
+
+    def display_imported_preset(self, data):
+
+        # Support both direct and wrapped preset structures.
+        preset_data = data.get("preset", data)
+
+        preset_name = preset_data.get(
+            "name", "Unnamed Preset"
+        )
+
+        effect_chain = preset_data.get("fxc", {})
+
+        if not isinstance(effect_chain, dict):
+            self.show_message(
+                "Import Error",
+                "The preset does not contain a valid effect chain."
+            )
+            return
+
+        self.imported_preset = data
+
+        content = BoxLayout(
+            orientation="vertical",
+            padding=10,
+            spacing=8
+        )
+
+        content.add_widget(Label(
+            text=f"Preset: {preset_name}",
+            font_size="19sp",
+            size_hint_y=None,
+            height=40
+        ))
+
+        scroll = ScrollView()
+
+        chain_list = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            spacing=6,
+            padding=5
+        )
+
+        chain_list.bind(
+            minimum_height=chain_list.setter("height")
+        )
+
+        for index in range(10):
+            slot = effect_chain.get(str(index))
+
+            if not isinstance(slot, dict):
+                effect_name = "Empty"
+                enabled_text = ""
+            else:
+                effect_data = slot.get("fx")
+
+                if isinstance(effect_data, dict):
+                    effect_name = effect_data.get(
+                        "name", "Unknown Effect"
+                    )
+                else:
+                    effect_name = slot.get(
+                        "name", "Unknown Effect"
+                    )
+
+                if "ENABLE" in slot:
+                    enabled_text = (
+                        " (ON)" if slot["ENABLE"] else " (OFF)"
+                    )
+                else:
+                    enabled_text = ""
+
+            chain_list.add_widget(Label(
+                text=f"{index + 1}. {effect_name}{enabled_text}",
+                size_hint_y=None,
+                height=35,
+                halign="left",
+                valign="middle"
+            ))
+
+        scroll.add_widget(chain_list)
+        content.add_widget(scroll)
+
+        close_button = Button(
+            text="Close",
+            size_hint_y=None,
+            height=48
+        )
+
+        content.add_widget(close_button)
+
+        popup = Popup(
+            title="Imported RP360 Preset",
+            content=content,
+            size_hint=(0.92, 0.8)
+        )
+
+        close_button.bind(
+            on_release=lambda btn: popup.dismiss()
+        )
+
+        popup.open()
+
+    def show_message(self, title, message):
+        content = BoxLayout(
+            orientation="vertical",
+            padding=10,
+            spacing=10
+        )
+
+        content.add_widget(Label(text=message))
+
+        close_button = Button(
+            text="Close",
+            size_hint_y=None,
+            height=48
+        )
+
+        content.add_widget(close_button)
+
+        popup = Popup(
+            title=title,
+            content=content,
+            size_hint=(0.9, 0.4)
+        )
+
+        close_button.bind(
+            on_release=lambda btn: popup.dismiss()
+        )
+
+        popup.open()
+
     def save_preset_popup(self):
 
         content = BoxLayout(
@@ -185,6 +342,7 @@ class PyRP360App(App):
             size_hint_y=None,
             height=30
         )
+
         content.add_widget(message)
 
         buttons = BoxLayout(
@@ -247,6 +405,7 @@ class PyRP360App(App):
                 size_hint_y=None,
                 height=48
             )
+
             content.add_widget(close_button)
 
             popup = Popup(
