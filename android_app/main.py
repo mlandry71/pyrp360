@@ -186,9 +186,8 @@ class PyRP360App(App):
                 f"Could not read the preset:\n{error}"
             )
 
-    def display_imported_preset(self, data):
+        def display_imported_preset(self, data):
 
-        # Support both direct and wrapped preset structures.
         preset_data = data.get("preset", data)
 
         preset_name = preset_data.get(
@@ -268,13 +267,19 @@ class PyRP360App(App):
         scroll.add_widget(chain_list)
         content.add_widget(scroll)
 
-        close_button = Button(
-            text="Close",
+        buttons = BoxLayout(
             size_hint_y=None,
-            height=48
+            height=48,
+            spacing=8
         )
 
-        content.add_widget(close_button)
+        load_button = Button(text="Load Preset")
+        close_button = Button(text="Close")
+
+        buttons.add_widget(load_button)
+        buttons.add_widget(close_button)
+
+        content.add_widget(buttons)
 
         popup = Popup(
             title="Imported RP360 Preset",
@@ -282,11 +287,97 @@ class PyRP360App(App):
             size_hint=(0.92, 0.8)
         )
 
+        load_button.bind(
+            on_release=lambda btn: self.apply_imported_preset(
+                preset_data, popup
+            )
+        )
+
         close_button.bind(
             on_release=lambda btn: popup.dismiss()
         )
 
         popup.open()
+
+    def apply_imported_preset(self, preset_data, popup):
+
+        effect_chain = preset_data.get("fxc", {})
+
+        self.effect_values = {}
+        self.imported_enabled = {}
+
+        for index in range(10):
+            slot = effect_chain.get(str(index))
+
+            if not isinstance(slot, dict):
+                continue
+
+            effect_data = slot.get("fx")
+
+            if isinstance(effect_data, dict):
+                effect_name = effect_data.get("name")
+                parameter_data = effect_data
+            else:
+                effect_name = slot.get("name")
+                parameter_data = slot
+
+            if not effect_name or effect_name not in self.effects:
+                continue
+
+            if "ENABLE" in slot:
+                self.imported_enabled[effect_name] = bool(
+                    slot["ENABLE"]
+                )
+
+            values = {}
+
+            for param, info in self.effects[effect_name].items():
+                if param not in parameter_data:
+                    continue
+
+                value = parameter_data[param]
+
+                if info["TYPE"] == "list":
+                    valid_values = [
+                        info[str(i)]
+                        for i in range(info["SIZE"])
+                    ]
+
+                    if value in valid_values:
+                        values[param] = value
+
+                elif info["TYPE"] == "integer":
+                    try:
+                        value = int(round(float(value)))
+                        value = max(
+                            info["MIN"],
+                            min(info["MAX"], value)
+                        )
+                        values[param] = value
+                    except (TypeError, ValueError):
+                        pass
+
+                elif info["TYPE"] == "float":
+                    try:
+                        value = float(value)
+                        value = max(
+                            info["MIN"],
+                            min(info["MAX"], value)
+                        )
+                        values[param] = value
+                    except (TypeError, ValueError):
+                        pass
+
+            self.effect_values[effect_name] = values
+
+        self.save_settings()
+
+        popup.dismiss()
+
+        self.show_message(
+            "Preset Loaded",
+            "The preset settings have been loaded into the editor."
+        )
 
     def show_message(self, title, message):
         content = BoxLayout(
