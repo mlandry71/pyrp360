@@ -599,7 +599,19 @@ class PyRP360App(App):
             size_hint_y=None,
             height=35
         ))
+        enabled = self.imported_enabled.get(name)
 
+        if enabled is not None:
+            status_text = "Effect Status: ON" if enabled else "Effect Status: OFF"
+        else:
+            status_text = "Effect Status: Not specified"
+
+        self.details.add_widget(Label(
+            text=status_text,
+            font_size="16sp",
+            size_hint_y=None,
+            height=30
+        ))
         scroll = ScrollView(scroll_distance=40)
 
         controls = BoxLayout(
