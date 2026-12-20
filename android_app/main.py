@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 
 from kivy.app import App
+from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
@@ -11,7 +12,6 @@ from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
-from kivy.metrics import dp
 
 
 class PyRP360App(App):
@@ -51,38 +51,43 @@ class PyRP360App(App):
             spacing=6
         )
 
+        # Header: title on its own row
         header = BoxLayout(
-            orientation="horizontal",
+            orientation="vertical",
             size_hint_y=None,
-            height=48,
-            spacing=5
+            height=100,
+            spacing=4
         )
 
         header.add_widget(Label(
             text="PyRP360",
-            font_size="21sp"
+            font_size="23sp",
+            size_hint_y=None,
+            height=48
         ))
 
-        save_button = Button(
-            text="Save",
-            size_hint_x=None,
-            width=85
+        # Save and Presets buttons on separate row
+        action_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=48,
+            spacing=10
         )
+
+        save_button = Button(text="Save")
         save_button.bind(
             on_release=lambda btn: self.save_preset_popup()
         )
-        header.add_widget(save_button)
 
-        manage_button = Button(
-            text="Presets",
-            size_hint_x=None,
-            width=95
-        )
+        manage_button = Button(text="Presets")
         manage_button.bind(
             on_release=lambda btn: self.manage_presets_popup()
         )
-        header.add_widget(manage_button)
 
+        action_row.add_widget(save_button)
+        action_row.add_widget(manage_button)
+
+        header.add_widget(action_row)
         root.add_widget(header)
 
         effect_scroll = ScrollView(size_hint_y=0.42)
