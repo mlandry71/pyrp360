@@ -141,7 +141,11 @@ class PyRP360App(App):
                 maximum = info["MAX"]
                 step = 1 if kind == "integer" else 0.1
 
-                initial = round((minimum + maximum) / 2, 1)
+                if kind == "integer":
+    initial = int(round((minimum + maximum) / 2))
+else:
+    initial = round((minimum + maximum) / 2, 1)
+
                 self.selected_values[param] = initial
 
                 row = BoxLayout(
