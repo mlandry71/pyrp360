@@ -6,7 +6,7 @@ package.name = pyrp360
 package.domain = org.pyrp360
 
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,json
+source.include_exts = py,png,jpg,kv,atlas,json,rp360p
 
 version = 0.1
 
