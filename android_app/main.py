@@ -162,7 +162,8 @@ class PyRP360App(App):
                     value=initial,
                     step=step,
                     size_hint_y=None,
-                    height=45
+                    height=65,
+                    sensitivity="handle"
                 )
 
                 def update_value(widget, value, p=param,
