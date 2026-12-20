@@ -186,7 +186,7 @@ class PyRP360App(App):
                 f"Could not read the preset:\n{error}"
             )
 
-        def display_imported_preset(self, data):
+    def display_imported_preset(self, data):
 
         preset_data = data.get("preset", data)
 
