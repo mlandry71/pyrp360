@@ -11,6 +11,7 @@ from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
+from kivy.metrics import dp
 
 
 class PyRP360App(App):
@@ -46,7 +47,7 @@ class PyRP360App(App):
 
         root = BoxLayout(
             orientation="vertical",
-            padding=10,
+            padding=(10, dp(40), 10, 10),
             spacing=6
         )
 
