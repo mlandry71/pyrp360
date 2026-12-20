@@ -17,6 +17,9 @@ class PyRP360App(App):
         self.effects = json.loads(
             Path(__file__).with_name("presets.json").read_text()
         )
+
+        # Store settings separately for each effect
+        self.effect_values = {}
         self.selected_values = {}
 
         root = BoxLayout(
@@ -39,6 +42,7 @@ class PyRP360App(App):
             size_hint_y=None,
             spacing=3
         )
+
         effect_list.bind(
             minimum_height=effect_list.setter("height")
         )
@@ -49,10 +53,12 @@ class PyRP360App(App):
                 size_hint_y=None,
                 height=42
             )
+
             button.bind(
                 on_release=lambda btn, n=name:
                 self.show_effect(n)
             )
+
             effect_list.add_widget(button)
 
         effect_scroll.add_widget(effect_list)
@@ -75,8 +81,13 @@ class PyRP360App(App):
         return root
 
     def show_effect(self, name):
+
         self.details.clear_widgets()
-        self.selected_values = {}
+
+        # Restore saved values or create storage for this effect
+        self.selected_values = self.effect_values.setdefault(
+            name, {}
+        )
 
         self.details.add_widget(Label(
             text=name,
@@ -93,6 +104,7 @@ class PyRP360App(App):
             spacing=10,
             padding=5
         )
+
         controls.bind(
             minimum_height=controls.setter("height")
         )
@@ -101,13 +113,17 @@ class PyRP360App(App):
 
             kind = info["TYPE"]
 
+            # Dropdown parameters
             if kind == "list":
+
                 values = [
                     info[str(i)]
                     for i in range(info["SIZE"])
                 ]
 
-                self.selected_values[param] = values[0]
+                self.selected_values.setdefault(
+                    param, values[0]
+                )
 
                 row = BoxLayout(
                     orientation="vertical",
@@ -122,7 +138,7 @@ class PyRP360App(App):
                 ))
 
                 spinner = Spinner(
-                    text=values[0],
+                    text=self.selected_values[param],
                     values=values,
                     size_hint_y=None,
                     height=48
@@ -136,17 +152,29 @@ class PyRP360App(App):
                 row.add_widget(spinner)
                 controls.add_widget(row)
 
+            # Numeric parameters
             elif kind in ("integer", "float"):
+
                 minimum = info["MIN"]
                 maximum = info["MAX"]
+
                 step = 1 if kind == "integer" else 0.1
 
                 if kind == "integer":
-                    initial = int(round((minimum + maximum) / 2))
+                    initial = int(round(
+                        (minimum + maximum) / 2
+                    ))
                 else:
-                    initial = round((minimum + maximum) / 2, 1)
+                    initial = round(
+                        (minimum + maximum) / 2, 1
+                    )
 
-                self.selected_values[param] = initial
+                # Restore saved value or use midpoint
+                self.selected_values.setdefault(
+                    param, initial
+                )
+
+                initial = self.selected_values[param]
 
                 row = BoxLayout(
                     orientation="vertical",
@@ -155,7 +183,10 @@ class PyRP360App(App):
                 )
 
                 value_label = Label(
-                    text=f"{param}: {initial} {info.get('UNIT', '')}",
+                    text=(
+                        f"{param}: {initial} "
+                        f"{info.get('UNIT', '')}"
+                    ),
                     size_hint_y=None,
                     height=30
                 )
@@ -170,24 +201,33 @@ class PyRP360App(App):
                     sensitivity="all"
                 )
 
-                def update_value(widget, value, p=param,
-                                 label=value_label, t=kind,
-                                 unit=info.get("UNIT", "")):
+                def update_value(
+                    widget,
+                    value,
+                    p=param,
+                    label=value_label,
+                    t=kind,
+                    unit=info.get("UNIT", "")
+                ):
+
                     if t == "integer":
                         value = int(round(value))
                     else:
                         value = round(value, 1)
 
                     self.selected_values[p] = value
+
                     label.text = f"{p}: {value} {unit}"
 
                 slider.bind(value=update_value)
 
                 row.add_widget(value_label)
                 row.add_widget(slider)
+
                 controls.add_widget(row)
 
             else:
+
                 controls.add_widget(Label(
                     text=f"{param}: Not adjustable",
                     size_hint_y=None,
