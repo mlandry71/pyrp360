@@ -142,9 +142,9 @@ class PyRP360App(App):
                 step = 1 if kind == "integer" else 0.1
 
                 if kind == "integer":
-    initial = int(round((minimum + maximum) / 2))
-else:
-    initial = round((minimum + maximum) / 2, 1)
+                    initial = int(round((minimum + maximum) / 2))
+                else:
+                    initial = round((minimum + maximum) / 2, 1)
 
                 self.selected_values[param] = initial
 
