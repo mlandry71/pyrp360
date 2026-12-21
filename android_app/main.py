@@ -30,7 +30,9 @@ class PyRP360App(App):
         self.settings_file = (
             Path(self.user_data_dir) / "effect_settings.json"
         )
-
+        self.enabled_file = (
+            Path(self.user_data_dir) / "effect_enabled.json"
+        )
         self.presets_file = (
             Path(self.user_data_dir) / "named_presets.json"
         )
