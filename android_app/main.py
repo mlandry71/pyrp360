@@ -166,6 +166,9 @@ class PyRP360App(App):
             self.presets_file.write_text(
                 json.dumps(self.named_presets, indent=2)
             )
+            self.enabled_file.write_text(
+                json.dumps(self.imported_enabled, indent=2)
+            )
         except OSError:
             pass
 
