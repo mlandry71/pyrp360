@@ -601,17 +601,40 @@ class PyRP360App(App):
         ))
         enabled = self.imported_enabled.get(name)
 
-        if enabled is not None:
-            status_text = "Effect Status: ON" if enabled else "Effect Status: OFF"
-        else:
-            status_text = "Effect Status: Not specified"
-
-        self.details.add_widget(Label(
-            text=status_text,
+        status_label = Label(
+            text=(
+                "Effect Status: ON" if enabled
+                else "Effect Status: OFF" if enabled is False
+                else "Effect Status: Not specified"
+            ),
             font_size="16sp",
             size_hint_y=None,
             height=30
-        ))
+        )
+
+        self.details.add_widget(status_label)
+
+        toggle_button = Button(
+            text="Turn OFF" if enabled else "Turn ON",
+            size_hint_y=None,
+            height=45
+        )
+
+        def toggle_effect(instance):
+            new_state = not self.imported_enabled.get(name, False)
+            self.imported_enabled[name] = new_state
+
+            status_label.text = (
+                "Effect Status: ON" if new_state
+                else "Effect Status: OFF"
+            )
+
+            toggle_button.text = (
+                "Turn OFF" if new_state else "Turn ON"
+            )
+
+        toggle_button.bind(on_release=toggle_effect)
+        self.details.add_widget(toggle_button)
         scroll = ScrollView(scroll_distance=40)
 
         controls = BoxLayout(
