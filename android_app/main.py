@@ -44,7 +44,9 @@ class PyRP360App(App):
         self.effect_values = self.read_json(
             self.settings_file, {}
         )
-
+        self.imported_enabled = self.read_json(
+            self.enabled_file, {}
+        )
         self.named_presets = self.read_json(
             self.presets_file, {}
         )
