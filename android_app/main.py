@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -158,6 +157,9 @@ class PyRP360App(App):
             self.settings_file.write_text(
                 json.dumps(self.effect_values, indent=2)
             )
+            self.enabled_file.write_text(
+                json.dumps(self.imported_enabled, indent=2)
+            )
         except OSError:
             pass
 
@@ -165,9 +167,6 @@ class PyRP360App(App):
         try:
             self.presets_file.write_text(
                 json.dumps(self.named_presets, indent=2)
-            )
-            self.enabled_file.write_text(
-                json.dumps(self.imported_enabled, indent=2)
             )
         except OSError:
             pass
@@ -466,9 +465,14 @@ class PyRP360App(App):
                 message.text = "Please enter a name."
                 return
 
-            self.named_presets[name] = json.loads(
-                json.dumps(self.effect_values)
-            )
+            self.named_presets[name] = {
+                "values": json.loads(
+                    json.dumps(self.effect_values)
+                ),
+                "enabled": json.loads(
+                    json.dumps(self.imported_enabled)
+                )
+            }
 
             self.save_named_presets()
             popup.dismiss()
@@ -555,9 +559,22 @@ class PyRP360App(App):
             if name not in self.named_presets:
                 return
 
-            self.effect_values = json.loads(
-                json.dumps(self.named_presets[name])
-            )
+            saved_preset = self.named_presets[name]
+
+            if (
+                isinstance(saved_preset, dict)
+                and "values" in saved_preset
+            ):
+                self.effect_values = json.loads(
+                    json.dumps(saved_preset["values"])
+                )
+                self.imported_enabled = json.loads(
+                    json.dumps(saved_preset.get("enabled", {}))
+                )
+            else:
+                self.effect_values = json.loads(
+                    json.dumps(saved_preset)
+                )
 
             self.save_settings()
 
@@ -606,6 +623,7 @@ class PyRP360App(App):
             size_hint_y=None,
             height=35
         ))
+
         enabled = self.imported_enabled.get(name)
 
         status_label = Label(
@@ -640,8 +658,11 @@ class PyRP360App(App):
                 "Turn OFF" if new_state else "Turn ON"
             )
 
+            self.save_settings()
+
         toggle_button.bind(on_release=toggle_effect)
         self.details.add_widget(toggle_button)
+
         scroll = ScrollView(scroll_distance=40)
 
         controls = BoxLayout(
