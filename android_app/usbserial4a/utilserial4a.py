@@ -8,8 +8,10 @@ import time
 try:
     memoryview
 except (NameError, AttributeError):
+
     class memoryview(object):
         pass
+
 
 try:
     unicode
@@ -23,12 +25,12 @@ except (NameError, AttributeError):
 
 
 def iterbytes(b):
-    """Iterate over bytes, returning bytes instead of ints (python3)."""
+    """Iterate over bytes, returning bytes instead of ints (python3)"""
     if isinstance(b, memoryview):
         b = b.tobytes()
     i = 0
     while True:
-        a = b[i:i + 1]
+        a = b[i : i + 1]
         i += 1
         if a:
             yield a
@@ -37,7 +39,7 @@ def iterbytes(b):
 
 
 def to_bytes(seq):
-    """Convert a sequence to a bytes type."""
+    """convert a sequence to a bytes type"""
     if isinstance(seq, bytes):
         return seq
     elif isinstance(seq, bytearray):
@@ -46,7 +48,9 @@ def to_bytes(seq):
         return seq.tobytes()
     elif isinstance(seq, unicode):
         raise TypeError(
-            "unicode strings are not supported, please encode to bytes: {!r}".format(seq)
+            "unicode strings are not supported, please encode to bytes: {!r}".format(
+                seq
+            )
         )
     else:
         return bytes(bytearray(seq))
@@ -54,11 +58,17 @@ def to_bytes(seq):
 
 XON = to_bytes([17])
 XOFF = to_bytes([19])
+
 CR = to_bytes([13])
 LF = to_bytes([10])
 
+
 PARITY_NONE, PARITY_EVEN, PARITY_ODD, PARITY_MARK, PARITY_SPACE = (
-    "N", "E", "O", "M", "S"
+    "N",
+    "E",
+    "O",
+    "M",
+    "S",
 )
 STOPBITS_ONE, STOPBITS_ONE_POINT_FIVE, STOPBITS_TWO = (1, 1.5, 2)
 FIVEBITS, SIXBITS, SEVENBITS, EIGHTBITS = (5, 6, 7, 8)
@@ -77,11 +87,11 @@ class SerialException(IOError):
 
 
 class SerialTimeoutException(SerialException):
-    """Write timeouts give an exception."""
+    """Write timeouts give an exception"""
 
 
 class PortNotOpenError(SerialException):
-    """Port is not open."""
+    """Port is not open"""
 
     def __init__(self):
         super(PortNotOpenError, self).__init__(
@@ -90,20 +100,35 @@ class PortNotOpenError(SerialException):
 
 
 class Timeout(object):
-    """Abstraction for timeout operations."""
+    """\
+    Abstraction for timeout operations. Using time.monotonic() if available
+    or time.time() in all other cases.
+    The class can also be initialized with 0 or None, in order to support
+    non-blocking and fully blocking I/O operations. The attributes
+    is_non_blocking and is_infinite are set accordingly.
+    """
 
-    TIME = time.monotonic if hasattr(time, "monotonic") else time.time
+    if hasattr(time, "monotonic"):
+        TIME = time.monotonic
+    else:
+        TIME = time.time
 
     def __init__(self, duration):
+        """Initialize a timeout with given duration"""
         self.is_infinite = duration is None
         self.is_non_blocking = duration == 0
         self.duration = duration
-        self.target_time = self.TIME() + duration if duration is not None else None
+        if duration is not None:
+            self.target_time = self.TIME() + duration
+        else:
+            self.target_time = None
 
     def expired(self):
+        """Return a boolean, telling if the timeout has expired"""
         return self.target_time is not None and self.time_left() <= 0
 
     def time_left(self):
+        """Return how many seconds are left until the timeout has expired"""
         if self.is_non_blocking:
             return 0
         elif self.is_infinite:
@@ -113,32 +138,82 @@ class Timeout(object):
             if delta > self.duration:
                 self.target_time = self.TIME() + self.duration
                 return self.duration
-            return max(0, delta)
+            else:
+                return max(0, delta)
 
     def restart(self, duration):
+        """\
+        Restart a timeout, only supported if a timeout was already set up
+        before.
+        """
         self.duration = duration
         self.target_time = self.TIME() + duration
 
 
 class SerialBase(io.RawIOBase):
-    """Serial port base class."""
+    """\
+    Serial port base class. Provides __init__ function and properties to
+    get/set port settings.
+    """
 
     BAUDRATES = (
-        50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400,
-        4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800,
-        500000, 576000, 921600, 1000000, 1152000, 1500000,
-        2000000, 2500000, 3000000, 3500000, 4000000,
+        50,
+        75,
+        110,
+        134,
+        150,
+        200,
+        300,
+        600,
+        1200,
+        1800,
+        2400,
+        4800,
+        9600,
+        19200,
+        38400,
+        57600,
+        115200,
+        230400,
+        460800,
+        500000,
+        576000,
+        921600,
+        1000000,
+        1152000,
+        1500000,
+        2000000,
+        2500000,
+        3000000,
+        3500000,
+        4000000,
     )
     BYTESIZES = (FIVEBITS, SIXBITS, SEVENBITS, EIGHTBITS)
     PARITIES = (PARITY_NONE, PARITY_EVEN, PARITY_ODD, PARITY_MARK, PARITY_SPACE)
     STOPBITS = (STOPBITS_ONE, STOPBITS_ONE_POINT_FIVE, STOPBITS_TWO)
 
     def __init__(
-        self, port=None, baudrate=9600, bytesize=EIGHTBITS,
-        parity=PARITY_NONE, stopbits=STOPBITS_ONE, timeout=None,
-        xonxoff=False, rtscts=False, write_timeout=None, dsrdtr=False,
-        inter_byte_timeout=None, exclusive=None, **kwargs
+        self,
+        port=None,
+        baudrate=9600,
+        bytesize=EIGHTBITS,
+        parity=PARITY_NONE,
+        stopbits=STOPBITS_ONE,
+        timeout=None,
+        xonxoff=False,
+        rtscts=False,
+        write_timeout=None,
+        dsrdtr=False,
+        inter_byte_timeout=None,
+        exclusive=None,
+        **kwargs
     ):
+        """\
+        Initialize comm port object. If a "port" is given, then the port will be
+        opened immediately. Otherwise a Serial port object in closed state
+        is returned.
+        """
+
         self.is_open = False
         self.portstr = None
         self.name = None
@@ -184,12 +259,18 @@ class SerialBase(io.RawIOBase):
 
     @property
     def port(self):
+        """\
+        Get the current port setting.
+        """
         return self._port
 
     @port.setter
     def port(self, port):
+        """Change the port."""
         if port is not None and not isinstance(port, basestring):
-            raise ValueError('"port" must be None or a string, not {}'.format(type(port)))
+            raise ValueError(
+                '"port" must be None or a string, not {}'.format(type(port))
+            )
         was_open = self.is_open
         if was_open:
             self.close()
@@ -209,11 +290,12 @@ class SerialBase(io.RawIOBase):
             b = int(baudrate)
         except TypeError:
             raise ValueError("Not a valid baudrate: {!r}".format(baudrate))
-        if b < 0:
-            raise ValueError("Not a valid baudrate: {!r}".format(baudrate))
-        self._baudrate = b
-        if self.is_open:
-            self._reconfigure_port()
+        else:
+            if b < 0:
+                raise ValueError("Not a valid baudrate: {!r}".format(baudrate))
+            self._baudrate = b
+            if self.is_open:
+                self._reconfigure_port()
 
     @property
     def bytesize(self):
@@ -338,7 +420,10 @@ class SerialBase(io.RawIOBase):
 
     @dsrdtr.setter
     def dsrdtr(self, dsrdtr=None):
-        self._dsrdtr = self._rtscts if dsrdtr is None else dsrdtr
+        if dsrdtr is None:
+            self._dsrdtr = self._rtscts
+        else:
+            self._dsrdtr = dsrdtr
         if self.is_open:
             self._reconfigure_port()
 
@@ -383,12 +468,20 @@ class SerialBase(io.RawIOBase):
             self._reconfigure_port()
 
     _SAVED_SETTINGS = (
-        "baudrate", "bytesize", "parity", "stopbits", "xonxoff",
-        "dsrdtr", "rtscts", "timeout", "write_timeout", "inter_byte_timeout",
+        "baudrate",
+        "bytesize",
+        "parity",
+        "stopbits",
+        "xonxoff",
+        "dsrdtr",
+        "rtscts",
+        "timeout",
+        "write_timeout",
+        "inter_byte_timeout",
     )
 
     def get_settings(self):
-        return dict((key, getattr(self, "_" + key)) for key in self._SAVED_SETTINGS)
+        return dict([(key, getattr(self, "_" + key)) for key in self._SAVED_SETTINGS])
 
     def apply_settings(self, d):
         for key in self._SAVED_SETTINGS:
