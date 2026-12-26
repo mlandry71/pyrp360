@@ -1,0 +1,528 @@
+"""Android USB host serial port utility."""
+
+from __future__ import absolute_import
+
+import io
+import time
+
+try:
+    memoryview
+except (NameError, AttributeError):
+    class memoryview(object):
+        pass
+
+try:
+    unicode
+except (NameError, AttributeError):
+    unicode = str
+
+try:
+    basestring
+except (NameError, AttributeError):
+    basestring = (str,)
+
+
+def iterbytes(b):
+    """Iterate over bytes, returning bytes instead of ints (python3)."""
+    if isinstance(b, memoryview):
+        b = b.tobytes()
+    i = 0
+    while True:
+        a = b[i:i + 1]
+        i += 1
+        if a:
+            yield a
+        else:
+            break
+
+
+def to_bytes(seq):
+    """Convert a sequence to a bytes type."""
+    if isinstance(seq, bytes):
+        return seq
+    elif isinstance(seq, bytearray):
+        return bytes(seq)
+    elif isinstance(seq, memoryview):
+        return seq.tobytes()
+    elif isinstance(seq, unicode):
+        raise TypeError(
+            "unicode strings are not supported, please encode to bytes: {!r}".format(seq)
+        )
+    else:
+        return bytes(bytearray(seq))
+
+
+XON = to_bytes([17])
+XOFF = to_bytes([19])
+CR = to_bytes([13])
+LF = to_bytes([10])
+
+PARITY_NONE, PARITY_EVEN, PARITY_ODD, PARITY_MARK, PARITY_SPACE = (
+    "N", "E", "O", "M", "S"
+)
+STOPBITS_ONE, STOPBITS_ONE_POINT_FIVE, STOPBITS_TWO = (1, 1.5, 2)
+FIVEBITS, SIXBITS, SEVENBITS, EIGHTBITS = (5, 6, 7, 8)
+
+PARITY_NAMES = {
+    PARITY_NONE: "None",
+    PARITY_EVEN: "Even",
+    PARITY_ODD: "Odd",
+    PARITY_MARK: "Mark",
+    PARITY_SPACE: "Space",
+}
+
+
+class SerialException(IOError):
+    """Base class for serial port related exceptions."""
+
+
+class SerialTimeoutException(SerialException):
+    """Write timeouts give an exception."""
+
+
+class PortNotOpenError(SerialException):
+    """Port is not open."""
+
+    def __init__(self):
+        super(PortNotOpenError, self).__init__(
+            "Attempting to use a port that is not open"
+        )
+
+
+class Timeout(object):
+    """Abstraction for timeout operations."""
+
+    TIME = time.monotonic if hasattr(time, "monotonic") else time.time
+
+    def __init__(self, duration):
+        self.is_infinite = duration is None
+        self.is_non_blocking = duration == 0
+        self.duration = duration
+        self.target_time = self.TIME() + duration if duration is not None else None
+
+    def expired(self):
+        return self.target_time is not None and self.time_left() <= 0
+
+    def time_left(self):
+        if self.is_non_blocking:
+            return 0
+        elif self.is_infinite:
+            return None
+        else:
+            delta = self.target_time - self.TIME()
+            if delta > self.duration:
+                self.target_time = self.TIME() + self.duration
+                return self.duration
+            return max(0, delta)
+
+    def restart(self, duration):
+        self.duration = duration
+        self.target_time = self.TIME() + duration
+
+
+class SerialBase(io.RawIOBase):
+    """Serial port base class."""
+
+    BAUDRATES = (
+        50, 75, 110, 134, 150, 200, 300, 600, 1200, 1800, 2400,
+        4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800,
+        500000, 576000, 921600, 1000000, 1152000, 1500000,
+        2000000, 2500000, 3000000, 3500000, 4000000,
+    )
+    BYTESIZES = (FIVEBITS, SIXBITS, SEVENBITS, EIGHTBITS)
+    PARITIES = (PARITY_NONE, PARITY_EVEN, PARITY_ODD, PARITY_MARK, PARITY_SPACE)
+    STOPBITS = (STOPBITS_ONE, STOPBITS_ONE_POINT_FIVE, STOPBITS_TWO)
+
+    def __init__(
+        self, port=None, baudrate=9600, bytesize=EIGHTBITS,
+        parity=PARITY_NONE, stopbits=STOPBITS_ONE, timeout=None,
+        xonxoff=False, rtscts=False, write_timeout=None, dsrdtr=False,
+        inter_byte_timeout=None, exclusive=None, **kwargs
+    ):
+        self.is_open = False
+        self.portstr = None
+        self.name = None
+        self._port = None
+        self._baudrate = None
+        self._bytesize = None
+        self._parity = None
+        self._stopbits = None
+        self._timeout = None
+        self._write_timeout = None
+        self._xonxoff = None
+        self._rtscts = None
+        self._dsrdtr = None
+        self._inter_byte_timeout = None
+        self._rs485_mode = None
+        self._rts_state = True
+        self._dtr_state = True
+        self._break_state = False
+        self._exclusive = None
+
+        self.port = port
+        self.baudrate = baudrate
+        self.bytesize = bytesize
+        self.parity = parity
+        self.stopbits = stopbits
+        self.timeout = timeout
+        self.write_timeout = write_timeout
+        self.xonxoff = xonxoff
+        self.rtscts = rtscts
+        self.dsrdtr = dsrdtr
+        self.inter_byte_timeout = inter_byte_timeout
+        self.exclusive = exclusive
+
+        if "writeTimeout" in kwargs:
+            self.write_timeout = kwargs.pop("writeTimeout")
+        if "interCharTimeout" in kwargs:
+            self.inter_byte_timeout = kwargs.pop("interCharTimeout")
+        if kwargs:
+            raise ValueError("unexpected keyword arguments: {!r}".format(kwargs))
+
+        if port is not None:
+            self.open()
+
+    @property
+    def port(self):
+        return self._port
+
+    @port.setter
+    def port(self, port):
+        if port is not None and not isinstance(port, basestring):
+            raise ValueError('"port" must be None or a string, not {}'.format(type(port)))
+        was_open = self.is_open
+        if was_open:
+            self.close()
+        self.portstr = port
+        self._port = port
+        self.name = self.portstr
+        if was_open:
+            self.open()
+
+    @property
+    def baudrate(self):
+        return self._baudrate
+
+    @baudrate.setter
+    def baudrate(self, baudrate):
+        try:
+            b = int(baudrate)
+        except TypeError:
+            raise ValueError("Not a valid baudrate: {!r}".format(baudrate))
+        if b < 0:
+            raise ValueError("Not a valid baudrate: {!r}".format(baudrate))
+        self._baudrate = b
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def bytesize(self):
+        return self._bytesize
+
+    @bytesize.setter
+    def bytesize(self, bytesize):
+        if bytesize not in self.BYTESIZES:
+            raise ValueError("Not a valid byte size: {!r}".format(bytesize))
+        self._bytesize = bytesize
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def exclusive(self):
+        return self._exclusive
+
+    @exclusive.setter
+    def exclusive(self, exclusive):
+        self._exclusive = exclusive
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def parity(self):
+        return self._parity
+
+    @parity.setter
+    def parity(self, parity):
+        if parity not in self.PARITIES:
+            raise ValueError("Not a valid parity: {!r}".format(parity))
+        self._parity = parity
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def stopbits(self):
+        return self._stopbits
+
+    @stopbits.setter
+    def stopbits(self, stopbits):
+        if stopbits not in self.STOPBITS:
+            raise ValueError("Not a valid stop bit size: {!r}".format(stopbits))
+        self._stopbits = stopbits
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def timeout(self):
+        return self._timeout
+
+    @timeout.setter
+    def timeout(self, timeout):
+        if timeout is not None:
+            try:
+                timeout + 1
+            except TypeError:
+                raise ValueError("Not a valid timeout: {!r}".format(timeout))
+            if timeout < 0:
+                raise ValueError("Not a valid timeout: {!r}".format(timeout))
+        self._timeout = timeout
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def write_timeout(self):
+        return self._write_timeout
+
+    @write_timeout.setter
+    def write_timeout(self, timeout):
+        if timeout is not None:
+            if timeout < 0:
+                raise ValueError("Not a valid timeout: {!r}".format(timeout))
+            try:
+                timeout + 1
+            except TypeError:
+                raise ValueError("Not a valid timeout: {!r}".format(timeout))
+        self._write_timeout = timeout
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def inter_byte_timeout(self):
+        return self._inter_byte_timeout
+
+    @inter_byte_timeout.setter
+    def inter_byte_timeout(self, ic_timeout):
+        if ic_timeout is not None:
+            if ic_timeout < 0:
+                raise ValueError("Not a valid timeout: {!r}".format(ic_timeout))
+            try:
+                ic_timeout + 1
+            except TypeError:
+                raise ValueError("Not a valid timeout: {!r}".format(ic_timeout))
+        self._inter_byte_timeout = ic_timeout
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def xonxoff(self):
+        return self._xonxoff
+
+    @xonxoff.setter
+    def xonxoff(self, xonxoff):
+        self._xonxoff = xonxoff
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def rtscts(self):
+        return self._rtscts
+
+    @rtscts.setter
+    def rtscts(self, rtscts):
+        self._rtscts = rtscts
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def dsrdtr(self):
+        return self._dsrdtr
+
+    @dsrdtr.setter
+    def dsrdtr(self, dsrdtr=None):
+        self._dsrdtr = self._rtscts if dsrdtr is None else dsrdtr
+        if self.is_open:
+            self._reconfigure_port()
+
+    @property
+    def rts(self):
+        return self._rts_state
+
+    @rts.setter
+    def rts(self, value):
+        self._rts_state = value
+        if self.is_open:
+            self._update_rts_state()
+
+    @property
+    def dtr(self):
+        return self._dtr_state
+
+    @dtr.setter
+    def dtr(self, value):
+        self._dtr_state = value
+        if self.is_open:
+            self._update_dtr_state()
+
+    @property
+    def break_condition(self):
+        return self._break_state
+
+    @break_condition.setter
+    def break_condition(self, value):
+        self._break_state = value
+        if self.is_open:
+            self._update_break_state()
+
+    @property
+    def rs485_mode(self):
+        return self._rs485_mode
+
+    @rs485_mode.setter
+    def rs485_mode(self, rs485_settings):
+        self._rs485_mode = rs485_settings
+        if self.is_open:
+            self._reconfigure_port()
+
+    _SAVED_SETTINGS = (
+        "baudrate", "bytesize", "parity", "stopbits", "xonxoff",
+        "dsrdtr", "rtscts", "timeout", "write_timeout", "inter_byte_timeout",
+    )
+
+    def get_settings(self):
+        return dict((key, getattr(self, "_" + key)) for key in self._SAVED_SETTINGS)
+
+    def apply_settings(self, d):
+        for key in self._SAVED_SETTINGS:
+            if key in d and d[key] != getattr(self, "_" + key):
+                setattr(self, key, d[key])
+
+    def __repr__(self):
+        return (
+            "{name}<id=0x{id:x}, open={p.is_open}>(port={p.portstr!r}, "
+            "baudrate={p.baudrate!r}, bytesize={p.bytesize!r}, parity={p.parity!r}, "
+            "stopbits={p.stopbits!r}, timeout={p.timeout!r}, xonxoff={p.xonxoff!r}, "
+            "rtscts={p.rtscts!r}, dsrdtr={p.dsrdtr!r})".format(
+                name=self.__class__.__name__, id=id(self), p=self
+            )
+        )
+
+    def readable(self):
+        return True
+
+    def writable(self):
+        return True
+
+    def seekable(self):
+        return False
+
+    def readinto(self, b):
+        data = self.read(len(b))
+        n = len(data)
+        try:
+            b[:n] = data
+        except TypeError as err:
+            import array
+            if not isinstance(b, array.array):
+                raise err
+            b[:n] = array.array("b", data)
+        return n
+
+    def __enter__(self):
+        if self._port is not None and not self.is_open:
+            self.open()
+        return self
+
+    def __exit__(self, *args, **kwargs):
+        self.close()
+
+    def send_break(self, duration=0.25):
+        if not self.is_open:
+            raise PortNotOpenError()
+        self.break_condition = True
+        time.sleep(duration)
+        self.break_condition = False
+
+    def flushInput(self):
+        self.reset_input_buffer()
+
+    def flushOutput(self):
+        self.reset_output_buffer()
+
+    def inWaiting(self):
+        return self.in_waiting
+
+    def sendBreak(self, duration=0.25):
+        self.send_break(duration)
+
+    def setRTS(self, value=1):
+        self.rts = value
+
+    def setDTR(self, value=1):
+        self.dtr = value
+
+    def getCTS(self):
+        return self.cts
+
+    def getDSR(self):
+        return self.dsr
+
+    def getRI(self):
+        return self.ri
+
+    def getCD(self):
+        return self.cd
+
+    def setPort(self, port):
+        self.port = port
+
+    @property
+    def writeTimeout(self):
+        return self.write_timeout
+
+    @writeTimeout.setter
+    def writeTimeout(self, timeout):
+        self.write_timeout = timeout
+
+    @property
+    def interCharTimeout(self):
+        return self.inter_byte_timeout
+
+    @interCharTimeout.setter
+    def interCharTimeout(self, interCharTimeout):
+        self.inter_byte_timeout = interCharTimeout
+
+    def getSettingsDict(self):
+        return self.get_settings()
+
+    def applySettingsDict(self, d):
+        self.apply_settings(d)
+
+    def isOpen(self):
+        return self.is_open
+
+    def read_all(self):
+        return self.read(self.in_waiting)
+
+    def read_until(self, expected=LF, size=None):
+        lenterm = len(expected)
+        line = bytearray()
+        timeout = Timeout(self._timeout)
+        while True:
+            c = self.read(1)
+            if c:
+                line += c
+                if line[-lenterm:] == expected:
+                    break
+                if size is not None and len(line) >= size:
+                    break
+            else:
+                break
+            if timeout.expired():
+                break
+        return bytes(line)
+
+    def iread_until(self, *args, **kwargs):
+        while True:
+            line = self.read_until(*args, **kwargs)
+            if not line:
+                break
+            yield line
