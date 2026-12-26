@@ -237,10 +237,10 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Use the exact read-only command framing from original PyRP360."""
+        """Follow the original desktop app's STATE-then-VERSION sequence."""
         serial_port = None
 
-        def read_available(port, wait_seconds=1.5):
+        def read_response(port, wait_seconds=1.0):
             received = bytearray()
             deadline = time.time() + wait_seconds
 
@@ -250,8 +250,6 @@ class PyRP360App(App):
                     chunk = port.read(waiting)
                     if chunk:
                         received.extend(chunk)
-                        # Allow any remaining USB packet bytes to arrive.
-                        time.sleep(0.1)
                         continue
                 time.sleep(0.05)
 
@@ -260,10 +258,10 @@ class PyRP360App(App):
         def describe_response(data):
             if not data:
                 return "No response"
-            readable = data.decode("ISO-8859-1", errors="replace")
             return (
+                f"{len(data)} bytes received\n"
                 f"HEX: {data.hex(' ').upper()}\n"
-                f"TEXT: {readable}"
+                f"TEXT: {data.decode('ISO-8859-1', errors='replace')}"
             )
 
         try:
@@ -277,42 +275,32 @@ class PyRP360App(App):
                 self.show_message(
                     "USB Serial Test",
                     "Android sees the RP360 and permission is granted, "
-                    "but the CDC-ACM serial port did not open."
+                    "but the serial port did not open."
                 )
                 return
 
-            # Match commands.py in the original PyRP360 repository:
-            # VERSION is an unframed ASCII command.
-            serial_port.write(b'["rp",1,"VERSION"]')
-            time.sleep(0.5)
-            version_response = read_available(serial_port)
-
-            # STATE is a binary-framed command in the original repository.
-            state_command = bytes([
-                0x55, 0x16, 0x00, 0x43, 0x00, 0x00, 0x00, 0x00
-            ]) + b'["rp",0,"STATE"]'
+            # Match the original Device.state() call first.
+            serial_port.reset_input_buffer()
+            state_command = (
+                b'U\\x16\\x00C\\x00\\x00\\x00\\x00'
+                b'["rp",0,"STATE"]'
+            )
             serial_port.write(state_command)
             time.sleep(0.5)
-            state_response = read_available(serial_port)
+            state_response = read_response(serial_port, 1.0)
 
-            version_text = describe_response(version_response)
-            state_text = describe_response(state_response)
-
-            if version_response and state_response:
-                title = "RP360 VERSION and STATE Replies"
-            elif version_response:
-                title = "VERSION Reply - STATE No Reply"
-            elif state_response:
-                title = "STATE Reply - VERSION No Reply"
-            else:
-                title = "No RP360 Command Replies"
+            # Then match the original Device.version() call.
+            serial_port.reset_input_buffer()
+            serial_port.write(b'["rp",1,"VERSION"]')
+            time.sleep(0.5)
+            version_response = read_response(serial_port, 1.0)
 
             self.show_message(
-                title,
-                "VERSION command response (raw bytes):\n"
-                f"{version_text}\n\n"
-                "STATE command response (raw bytes):\n"
-                f"{state_text}"
+                "RP360 Original Command Sequence",
+                "STATE command response (sent first):\n"
+                f"{describe_response(state_response)}\n\n"
+                "VERSION command response (sent second):\n"
+                f"{describe_response(version_response)}"
             )
 
         except Exception as error:
