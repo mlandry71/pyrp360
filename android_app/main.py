@@ -1,5 +1,6 @@
 
 import json
+import time
 from pathlib import Path
 
 from kivy.app import App
@@ -236,7 +237,7 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Open the RP360 CDC-ACM serial interface and request its version."""
+        """Read RP360 firmware version and state without changing settings."""
         serial_port = None
 
         try:
@@ -255,33 +256,47 @@ class PyRP360App(App):
                 return
 
             # Read-only VERSION request used by the original PyRP360 app.
+            serial_port.reset_input_buffer()
             serial_port.write(b'["rp",1,"VERSION"]')
-            response = serial_port.read(512)
+            version_response = serial_port.read(1024)
 
-            if response:
-                response_text = response.decode(
-                    "utf-8", errors="replace"
-                ).strip()
-                self.show_message(
-                    "RP360 Communication Successful",
-                    "The serial port opened and the RP360 returned data "
-                    "to the VERSION request.\n\n"
-                    f"Response:\n{response_text}"
+            # Read-only STATE request, using the original protocol framing.
+            serial_port.reset_input_buffer()
+            serial_port.write(
+                b'U\\x16\\x00C\\x00\\x00\\x00\\x00["rp",0,"STATE"]'
+            )
+            time.sleep(0.5)
+            state_response = serial_port.read(2048)
+
+            version_text = (
+                version_response.decode("utf-8", errors="replace").strip()
+                if version_response else "No response"
+            )
+            state_text = (
+                state_response.decode("utf-8", errors="replace").strip()
+                if state_response else "No response"
+            )
+
+            if version_response:
+                title = (
+                    "RP360 Communication Successful"
+                    if state_response else
+                    "VERSION Works - STATE No Reply"
                 )
             else:
-                self.show_message(
-                    "Serial Port Opened - No Reply",
-                    "The RP360 serial interface opened successfully, "
-                    "but no response was received to the VERSION request. "
-                    "USB interface access works; the command/response "
-                    "behavior still needs investigation."
-                )
+                title = "RP360 Did Not Reply"
+
+            self.show_message(
+                title,
+                f"Firmware VERSION response:\n{version_text}\n\n"
+                f"Device STATE response:\n{state_text}"
+            )
 
         except Exception as error:
             self.show_message(
                 "USB Serial Test Failed",
                 "The RP360 was detected and Android permission is granted, "
-                "but opening or using the serial interface failed:\n\n"
+                "but the serial test failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
@@ -540,7 +555,29 @@ class PyRP360App(App):
             spacing=10
         )
 
-        content.add_widget(Label(text=message))
+        scroll = ScrollView(
+            do_scroll_x=False,
+            size_hint=(1, 1)
+        )
+
+        message_label = Label(
+            text=message,
+            size_hint_y=None,
+            halign="left",
+            valign="top"
+        )
+
+        def update_text_width(instance, width):
+            instance.text_size = (width, None)
+
+        def update_text_height(instance, texture_size):
+            instance.height = max(texture_size[1] + dp(12), dp(60))
+
+        message_label.bind(width=update_text_width)
+        message_label.bind(texture_size=update_text_height)
+
+        scroll.add_widget(message_label)
+        content.add_widget(scroll)
 
         close_button = Button(
             text="Close",
@@ -553,7 +590,7 @@ class PyRP360App(App):
         popup = Popup(
             title=title,
             content=content,
-            size_hint=(0.9, 0.4)
+            size_hint=(0.92, 0.75)
         )
 
         close_button.bind(
