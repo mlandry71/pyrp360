@@ -237,32 +237,8 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Follow the original desktop app's STATE-then-VERSION sequence."""
+        """Test only the known-working, read-only VERSION command."""
         serial_port = None
-
-        def read_response(port, wait_seconds=1.0):
-            received = bytearray()
-            deadline = time.time() + wait_seconds
-
-            while time.time() < deadline:
-                waiting = port.in_waiting
-                if waiting:
-                    chunk = port.read(waiting)
-                    if chunk:
-                        received.extend(chunk)
-                        continue
-                time.sleep(0.05)
-
-            return bytes(received)
-
-        def describe_response(data):
-            if not data:
-                return "No response"
-            return (
-                f"{len(data)} bytes received\n"
-                f"HEX: {data.hex(' ').upper()}\n"
-                f"TEXT: {data.decode('ISO-8859-1', errors='replace')}"
-            )
 
         try:
             serial_port = get_serial_port(
@@ -279,35 +255,37 @@ class PyRP360App(App):
                 )
                 return
 
-            # Match the original Device.state() call first.
-            serial_port.reset_input_buffer()
-            state_command = (
-                b'U\\x16\\x00C\\x00\\x00\\x00\\x00'
-                b'["rp",0,"STATE"]'
-            )
-            serial_port.write(state_command)
-            time.sleep(0.5)
-            state_response = read_response(serial_port, 1.0)
-
-            # Then match the original Device.version() call.
-            serial_port.reset_input_buffer()
+            # Match the original desktop Device.version() exactly:
+            # send unframed VERSION, wait 0.5 s, read currently waiting bytes.
             serial_port.write(b'["rp",1,"VERSION"]')
             time.sleep(0.5)
-            version_response = read_response(serial_port, 1.0)
+            waiting = serial_port.in_waiting
+            response = serial_port.read(waiting) if waiting else b""
+            time.sleep(0.2)
+            serial_port.reset_input_buffer()
 
-            self.show_message(
-                "RP360 Original Command Sequence",
-                "STATE command response (sent first):\n"
-                f"{describe_response(state_response)}\n\n"
-                "VERSION command response (sent second):\n"
-                f"{describe_response(version_response)}"
-            )
+            if response:
+                result = (
+                    f"{len(response)} bytes received\n"
+                    f"HEX: {response.hex(' ').upper()}\n"
+                    f"TEXT: {response.decode('ISO-8859-1', errors='replace')}"
+                )
+                title = "RP360 VERSION Reply Received"
+            else:
+                result = (
+                    "No bytes received after the VERSION command.\n\n"
+                    "The serial port opened, but the pedal did not return "
+                    "data during this test."
+                )
+                title = "No VERSION Reply"
+
+            self.show_message(title, result)
 
         except Exception as error:
             self.show_message(
                 "USB Serial Test Failed",
                 "The RP360 was detected and Android permission is granted, "
-                "but the serial test failed:\n\n"
+                "but the VERSION test failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
