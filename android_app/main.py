@@ -263,7 +263,7 @@ class PyRP360App(App):
             # Read-only STATE request, using the original protocol framing.
             serial_port.reset_input_buffer()
             serial_port.write(
-                b'U\\x16\\x00C\\x00\\x00\\x00\\x00["rp",0,"STATE"]'
+                b'U\x16\x00C\x00\x00\x00\x00["rp",0,"STATE"]'
             )
             time.sleep(0.5)
             state_response = serial_port.read(2048)
