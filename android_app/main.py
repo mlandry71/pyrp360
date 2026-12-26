@@ -237,14 +237,40 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Read RP360 firmware version and state without changing settings."""
+        """Use the exact read-only command framing from original PyRP360."""
         serial_port = None
+
+        def read_available(port, wait_seconds=1.5):
+            received = bytearray()
+            deadline = time.time() + wait_seconds
+
+            while time.time() < deadline:
+                waiting = port.in_waiting
+                if waiting:
+                    chunk = port.read(waiting)
+                    if chunk:
+                        received.extend(chunk)
+                        # Allow any remaining USB packet bytes to arrive.
+                        time.sleep(0.1)
+                        continue
+                time.sleep(0.05)
+
+            return bytes(received)
+
+        def describe_response(data):
+            if not data:
+                return "No response"
+            readable = data.decode("ISO-8859-1", errors="replace")
+            return (
+                f"HEX: {data.hex(' ').upper()}\n"
+                f"TEXT: {readable}"
+            )
 
         try:
             serial_port = get_serial_port(
                 device_name,
                 baudrate=115200,
-                timeout=1
+                timeout=0.0
             )
 
             if not serial_port.is_open:
@@ -255,41 +281,38 @@ class PyRP360App(App):
                 )
                 return
 
-            # Read-only VERSION request used by the original PyRP360 app.
-            serial_port.reset_input_buffer()
+            # Match commands.py in the original PyRP360 repository:
+            # VERSION is an unframed ASCII command.
             serial_port.write(b'["rp",1,"VERSION"]')
-            version_response = serial_port.read(1024)
-
-            # Read-only STATE request, using the original protocol framing.
-            serial_port.reset_input_buffer()
-            serial_port.write(
-                b'U\x16\x00C\x00\x00\x00\x00["rp",0,"STATE"]'
-            )
             time.sleep(0.5)
-            state_response = serial_port.read(2048)
+            version_response = read_available(serial_port)
 
-            version_text = (
-                version_response.decode("utf-8", errors="replace").strip()
-                if version_response else "No response"
-            )
-            state_text = (
-                state_response.decode("utf-8", errors="replace").strip()
-                if state_response else "No response"
-            )
+            # STATE is a binary-framed command in the original repository.
+            state_command = bytes([
+                0x55, 0x16, 0x00, 0x43, 0x00, 0x00, 0x00, 0x00
+            ]) + b'["rp",0,"STATE"]'
+            serial_port.write(state_command)
+            time.sleep(0.5)
+            state_response = read_available(serial_port)
 
-            if version_response:
-                title = (
-                    "RP360 Communication Successful"
-                    if state_response else
-                    "VERSION Works - STATE No Reply"
-                )
+            version_text = describe_response(version_response)
+            state_text = describe_response(state_response)
+
+            if version_response and state_response:
+                title = "RP360 VERSION and STATE Replies"
+            elif version_response:
+                title = "VERSION Reply - STATE No Reply"
+            elif state_response:
+                title = "STATE Reply - VERSION No Reply"
             else:
-                title = "RP360 Did Not Reply"
+                title = "No RP360 Command Replies"
 
             self.show_message(
                 title,
-                f"Firmware VERSION response:\n{version_text}\n\n"
-                f"Device STATE response:\n{state_text}"
+                "VERSION command response (raw bytes):\n"
+                f"{version_text}\n\n"
+                "STATE command response (raw bytes):\n"
+                f"{state_text}"
             )
 
         except Exception as error:
