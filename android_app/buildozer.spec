@@ -10,7 +10,9 @@ source.include_exts = py,png,jpg,kv,atlas,json,rp360p
 
 version = 0.1
 
-requirements = python3,kivy
+requirements = python3,kivy,pyjnius,usb4a,usbserial4a
+
+android.p4a_whitelist = lib-dynload/termios.so
 
 orientation = portrait
 fullscreen = 0
