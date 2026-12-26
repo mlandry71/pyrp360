@@ -14,6 +14,7 @@ from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
 
 from usb4a import usb
+from usbserial4a.serial4a import get_serial_port
 
 
 class PyRP360App(App):
@@ -218,12 +219,7 @@ class PyRP360App(App):
             device_name = str(pedal.getDeviceName())
 
             if usb.has_usb_permission(pedal):
-                self.show_message(
-                    "RP360 Detected",
-                    f"{product_name} detected.\n"
-                    "Android USB permission is already granted.\n"
-                    "Device name: " + device_name
-                )
+                self.test_usb_serial(device_name, product_name)
             else:
                 usb.request_usb_permission(pedal)
                 self.show_message(
@@ -238,6 +234,63 @@ class PyRP360App(App):
                 "USB Check",
                 f"RP360 detected, but permission check failed:\n{error}"
             )
+
+    def test_usb_serial(self, device_name, product_name):
+        """Open the RP360 CDC-ACM serial interface and request its version."""
+        serial_port = None
+
+        try:
+            serial_port = get_serial_port(
+                device_name,
+                baudrate=115200,
+                timeout=1
+            )
+
+            if not serial_port.is_open:
+                self.show_message(
+                    "USB Serial Test",
+                    "Android sees the RP360 and permission is granted, "
+                    "but the CDC-ACM serial port did not open."
+                )
+                return
+
+            # Read-only VERSION request used by the original PyRP360 app.
+            serial_port.write(b'["rp",1,"VERSION"]')
+            response = serial_port.read(512)
+
+            if response:
+                response_text = response.decode(
+                    "utf-8", errors="replace"
+                ).strip()
+                self.show_message(
+                    "RP360 Communication Successful",
+                    "The serial port opened and the RP360 returned data "
+                    "to the VERSION request.\n\n"
+                    f"Response:\n{response_text}"
+                )
+            else:
+                self.show_message(
+                    "Serial Port Opened - No Reply",
+                    "The RP360 serial interface opened successfully, "
+                    "but no response was received to the VERSION request. "
+                    "USB interface access works; the command/response "
+                    "behavior still needs investigation."
+                )
+
+        except Exception as error:
+            self.show_message(
+                "USB Serial Test Failed",
+                "The RP360 was detected and Android permission is granted, "
+                "but opening or using the serial interface failed:\n\n"
+                f"{type(error).__name__}: {error}"
+            )
+
+        finally:
+            if serial_port is not None:
+                try:
+                    serial_port.close()
+                except Exception:
+                    pass
 
     def read_json(self, path, default):
         try:
