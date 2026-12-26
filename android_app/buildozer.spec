@@ -6,13 +6,17 @@ package.name = pyrp360
 package.domain = org.pyrp360
 
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,json,rp360p
+source.include_exts = py,png,jpg,kv,atlas,json,rp360p,xml
 
 version = 0.1
 
-requirements = python3,kivy,pyjnius,usb4a,usbserial4a
+requirements = python3,kivy,pyjnius,usb4a
 
 android.p4a_whitelist = lib-dynload/termios.so
+
+android.extra_manifest_xml = manifest/extra_manifest.xml
+android.manifest.intent_filters = manifest/intent-filter.xml
+android.res_xml = manifest/device_filter.xml
 
 orientation = portrait
 fullscreen = 0
