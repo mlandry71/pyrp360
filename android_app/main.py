@@ -1,3 +1,4 @@
+
 import json
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
 from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
+
+from usb4a import usb
 
 
 class PyRP360App(App):
@@ -92,9 +95,15 @@ class PyRP360App(App):
             on_release=lambda btn: self.import_sample_preset()
         )
 
+        usb_button = Button(text="USB")
+        usb_button.bind(
+            on_release=lambda btn: self.check_usb_device()
+        )
+
         action_row.add_widget(save_button)
         action_row.add_widget(manage_button)
         action_row.add_widget(import_button)
+        action_row.add_widget(usb_button)
 
         header.add_widget(action_row)
         root.add_widget(header)
@@ -143,6 +152,64 @@ class PyRP360App(App):
         root.add_widget(self.details)
 
         return root
+
+    def check_usb_device(self):
+        """Find the DigiTech RP360 and request Android USB permission."""
+        try:
+            devices = usb.get_usb_device_list()
+        except Exception as error:
+            self.show_message(
+                "USB Check",
+                f"Could not access Android USB devices:\n{error}"
+            )
+            return
+
+        pedal = None
+
+        for device in devices:
+            try:
+                if (
+                    device.getVendorId() == 0x1210
+                    and device.getProductId() == 0x0D32
+                ):
+                    pedal = device
+                    break
+            except Exception:
+                continue
+
+        if pedal is None:
+            self.show_message(
+                "USB Check",
+                "DigiTech RP360 was not found. Connect the pedal using "
+                "your USB OTG adapter, then tap USB again."
+            )
+            return
+
+        try:
+            product_name = str(pedal.getProductName() or "DigiTech RP360")
+            device_name = str(pedal.getDeviceName())
+
+            if usb.has_usb_permission(pedal):
+                self.show_message(
+                    "USB Check",
+                    f"{product_name} detected.\n"
+                    "Android USB permission is already granted.\n"
+                    "Device name: " + device_name
+                )
+            else:
+                usb.request_usb_permission(pedal)
+                self.show_message(
+                    "USB Permission",
+                    f"{product_name} detected.\n"
+                    "Android has been asked to grant USB access. "
+                    "If a permission prompt appears, allow it. "
+                    "Then tap USB again to verify permission."
+                )
+        except Exception as error:
+            self.show_message(
+                "USB Check",
+                f"RP360 detected, but USB permission check failed:\n{error}"
+            )
 
     def read_json(self, path, default):
         try:
