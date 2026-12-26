@@ -154,7 +154,7 @@ class PyRP360App(App):
         return root
 
     def check_usb_device(self):
-        """Find the DigiTech RP360 and request Android USB permission."""
+        """Display Android's USB device list and identify the RP360."""
         try:
             devices = usb.get_usb_device_list()
         except Exception as error:
@@ -164,34 +164,61 @@ class PyRP360App(App):
             )
             return
 
+        if len(devices) == 0:
+            self.show_message(
+                "USB Device List",
+                "Android reports zero connected USB devices.\n\n"
+                "This means the app cannot currently see the OTG device."
+            )
+            return
+
+        device_lines = []
         pedal = None
 
         for device in devices:
             try:
-                if (
-                    device.getVendorId() == 0x1210
-                    and device.getProductId() == 0x0D32
-                ):
+                vendor_id = int(device.getVendorId())
+                product_id = int(device.getProductId())
+                product_name = str(
+                    device.getProductName() or "Unknown device"
+                )
+                manufacturer = str(
+                    device.getManufacturerName() or "Unknown manufacturer"
+                )
+
+                device_lines.append(
+                    f"{product_name}\n"
+                    f"{manufacturer}\n"
+                    f"Vendor ID: 0x{vendor_id:04X}\n"
+                    f"Product ID: 0x{product_id:04X}"
+                )
+
+                if vendor_id == 0x1210 and product_id == 0x0D32:
                     pedal = device
-                    break
-            except Exception:
-                continue
+
+            except Exception as error:
+                device_lines.append(
+                    f"Could not read one USB device: {error}"
+                )
 
         if pedal is None:
             self.show_message(
-                "USB Check",
-                "DigiTech RP360 was not found. Connect the pedal using "
-                "your USB OTG adapter, then tap USB again."
+                "USB Devices Found",
+                "Android reports these USB devices, but the RP360 "
+                "ID was not in the list:\n\n"
+                + "\n\n".join(device_lines)
             )
             return
 
         try:
-            product_name = str(pedal.getProductName() or "DigiTech RP360")
+            product_name = str(
+                pedal.getProductName() or "DigiTech RP360"
+            )
             device_name = str(pedal.getDeviceName())
 
             if usb.has_usb_permission(pedal):
                 self.show_message(
-                    "USB Check",
+                    "RP360 Detected",
                     f"{product_name} detected.\n"
                     "Android USB permission is already granted.\n"
                     "Device name: " + device_name
@@ -199,16 +226,16 @@ class PyRP360App(App):
             else:
                 usb.request_usb_permission(pedal)
                 self.show_message(
-                    "USB Permission",
+                    "RP360 Detected",
                     f"{product_name} detected.\n"
                     "Android has been asked to grant USB access. "
-                    "If a permission prompt appears, allow it. "
-                    "Then tap USB again to verify permission."
+                    "Allow the permission prompt if it appears, "
+                    "then tap USB again."
                 )
         except Exception as error:
             self.show_message(
                 "USB Check",
-                f"RP360 detected, but USB permission check failed:\n{error}"
+                f"RP360 detected, but permission check failed:\n{error}"
             )
 
     def read_json(self, path, default):
