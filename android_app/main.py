@@ -193,7 +193,8 @@ class PyRP360App(App):
                     f"Product ID: 0x{product_id:04X}"
                 )
 
-                if vendor_id == 0x1210 and product_id == 0x0D32:
+                # Correct RP360 USB identification
+                if vendor_id == 0x1210 and product_id == 0x0032:
                     pedal = device
 
             except Exception as error:
