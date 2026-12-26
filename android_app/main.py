@@ -237,8 +237,30 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Test only the known-working, read-only VERSION command."""
+        """Send the read-only VERSION command and collect all USB chunks."""
         serial_port = None
+
+        def collect_response(port, total_timeout=2.5, quiet_period=0.35):
+            received = bytearray()
+            deadline = time.time() + total_timeout
+            last_byte_time = None
+
+            while time.time() < deadline:
+                # On this Android CDC driver, in_waiting performs one
+                # USB bulk read (up to 50 ms) and may return only one chunk.
+                waiting = port.in_waiting
+                if waiting > 0:
+                    chunk = port.read(waiting)
+                    if chunk:
+                        received.extend(chunk)
+                        last_byte_time = time.time()
+                elif received and last_byte_time is not None:
+                    if time.time() - last_byte_time >= quiet_period:
+                        break
+
+                time.sleep(0.02)
+
+            return bytes(received)
 
         try:
             serial_port = get_serial_port(
@@ -255,14 +277,11 @@ class PyRP360App(App):
                 )
                 return
 
-            # Match the original desktop Device.version() exactly:
-            # send unframed VERSION, wait 0.5 s, read currently waiting bytes.
+            # The original desktop app sends this unframed read-only command.
             serial_port.write(b'["rp",1,"VERSION"]')
             time.sleep(0.5)
-            waiting = serial_port.in_waiting
-            response = serial_port.read(waiting) if waiting else b""
-            time.sleep(0.2)
-            serial_port.reset_input_buffer()
+
+            response = collect_response(serial_port)
 
             if response:
                 result = (
@@ -275,7 +294,7 @@ class PyRP360App(App):
                 result = (
                     "No bytes received after the VERSION command.\n\n"
                     "The serial port opened, but the pedal did not return "
-                    "data during this test."
+                    "data during the collection window."
                 )
                 title = "No VERSION Reply"
 
