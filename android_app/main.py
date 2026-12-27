@@ -237,10 +237,10 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Send only the original read-only STATE command and collect its reply."""
+        """Reproduce the original desktop app's read-only startup sequence."""
         serial_port = None
 
-        def collect_response(port, total_timeout=2.5, quiet_period=0.35):
+        def collect_response(port, total_timeout=2.0, quiet_period=0.30):
             received = bytearray()
             deadline = time.time() + total_timeout
             last_byte_time = None
@@ -259,6 +259,15 @@ class PyRP360App(App):
 
             return bytes(received)
 
+        def format_response(data):
+            if not data:
+                return "No response"
+            return (
+                f"{len(data)} bytes\n"
+                f"HEX: {data.hex(' ').upper()}\n"
+                f"TEXT: {data.decode('ISO-8859-1', errors='replace')}"
+            )
+
         try:
             serial_port = get_serial_port(
                 device_name,
@@ -274,38 +283,39 @@ class PyRP360App(App):
                 )
                 return
 
-            # Exact command from the original desktop commands.py:
-            # cmd_state = 'U\\x16\\x00C\\x00\\x00\\x00\\x00["rp",0,"STATE"]'
-            state_command = bytes.fromhex(
-                "55 16 00 43 00 00 00 00"
-            ) + b'["rp",0,"STATE"]'
+            # These are the four read-only startup commands, in the exact
+            # order and with the exact command IDs used by original device.py.
+            commands = [
+                ("STATE (ID 0)", bytes.fromhex(
+                    "55 16 00 43 00 00 00 00"
+                ) + b'["rp",0,"STATE"]'),
+                ("VERSION (ID 1)", b'["rp",1,"VERSION"]'),
+                ("SBS (ID 2)", b'["sbs",2,"",1]'),
+                ("SYNC (ID 3)", b'["rp",3,"system/SYNC"]'),
+            ]
 
-            bytes_written = serial_port.write(state_command)
-            time.sleep(0.5)
-            response = collect_response(serial_port)
-
-            if response:
-                result = (
-                    f"Sent {bytes_written} command bytes.\n"
-                    f"Received {len(response)} response bytes.\n"
-                    f"HEX: {response.hex(' ').upper()}\n"
-                    f"TEXT: {response.decode('ISO-8859-1', errors='replace')}"
+            results = []
+            for label, command in commands:
+                serial_port.write(command)
+                time.sleep(0.5)
+                response = collect_response(serial_port)
+                results.append(
+                    f"{label}:\n{format_response(response)}"
                 )
-                title = "RP360 STATE Reply Received"
-            else:
-                result = (
-                    f"Sent {bytes_written} command bytes.\n"
-                    "No response bytes received during the collection window."
-                )
-                title = "No STATE Reply"
+                # Match original Device._read(): discard any trailing bytes
+                # after the response has been collected.
+                serial_port.reset_input_buffer()
 
-            self.show_message(title, result)
+            self.show_message(
+                "RP360 Startup Communication Test",
+                "\n\n".join(results)
+            )
 
         except Exception as error:
             self.show_message(
-                "USB STATE Test Failed",
+                "USB Startup Test Failed",
                 "The RP360 was detected and Android permission is granted, "
-                "but the STATE test failed:\n\n"
+                "but the startup sequence failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
