@@ -333,19 +333,68 @@ class PyRP360App(App):
                 results.append(describe(label, written, response))
 
             total_preset_bytes = sum(len(item) for item in preset_responses)
-            if total_preset_bytes:
-                results.append(
-                    f"\nACTIVE PRESET READ: received {total_preset_bytes} "
-                    "total bytes across the three preset responses."
+            results.append(
+                f"\nACTIVE PRESET READ: received {total_preset_bytes} "
+                "total bytes across the three preset responses."
+            )
+
+            # Reassemble the three framed responses using the same offsets
+            # as the original Linux PyRP360 Device.get_active_preset().
+            if all(preset_responses):
+                first, second, third = preset_responses
+
+                third_start = 8
+                if len(third) > 1 and third[1] == 0:
+                    third_start = 10
+
+                preset_bytes = (
+                    first[10:-1]
+                    + second[10:-1]
+                    + third[third_start:-1]
                 )
+
+                json_start = preset_bytes.find(b"{")
+                json_end = preset_bytes.rfind(b"]")
+
+                if json_start >= 0 and json_end > json_start:
+                    json_bytes = preset_bytes[json_start:json_end]
+
+                    try:
+                        preset_data = json.loads(
+                            json_bytes.decode("utf-8")
+                        )
+
+                        if (
+                            isinstance(preset_data, dict)
+                            and isinstance(preset_data.get("preset"), dict)
+                        ):
+                            # Display the preset returned by the pedal.
+                            self.display_imported_preset(preset_data)
+                            return
+
+                        results.append(
+                            "\\nPRESET DECODE: JSON was received, but "
+                            "it did not contain a valid preset object."
+                        )
+
+                    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                        results.append(
+                            f"\\nPRESET DECODE FAILED: {error}"
+                        )
+                else:
+                    results.append(
+                        "\\nPRESET DECODE FAILED: Could not locate the "
+                        "JSON preset data in the USB responses."
+                    )
             else:
                 results.append(
-                    "\nACTIVE PRESET READ: no preset response bytes received."
+                    "\\nPRESET DECODE SKIPPED: One or more preset "
+                    "responses were empty."
                 )
 
             self.show_message(
                 "RP360 Active Preset Read Test",
-                "\n\n".join(results)
+                "\\n\\n".join(results)
             )
 
         except Exception as error:
