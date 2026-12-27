@@ -886,7 +886,7 @@ class PyRP360App(App):
                     compact.append(character)
             compact_ssc = "".join(compact)
             wire_data = b"".join(
-                (compact_ssc[offset:offset + 249] + "\\n").encode("utf-8")
+                (compact_ssc[offset:offset + 249] + "\n").encode("utf-8")
                 for offset in range(0, len(compact_ssc), 249)
             )
             serial_port.write(wire_data)
