@@ -237,10 +237,10 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Test the original RP360 STATE packet by itself."""
+        """Run the original read-only startup sequence and request the active preset."""
         serial_port = None
 
-        def collect_response(port, total_timeout=3.0, quiet_period=0.4):
+        def collect_response(port, total_timeout=4.0, quiet_period=0.3):
             received = bytearray()
             deadline = time.time() + total_timeout
             last_byte_time = None
@@ -259,6 +259,24 @@ class PyRP360App(App):
 
             return bytes(received)
 
+        def send_and_read(port, command, label):
+            written = port.write(command)
+            time.sleep(0.5)
+            response = collect_response(port)
+            return written, response
+
+        def describe(label, written, response):
+            if response:
+                preview = response[:180].decode(
+                    "ISO-8859-1", errors="replace"
+                )
+                return (
+                    f"{label}: sent {written}, received {len(response)} bytes\n"
+                    f"HEX: {response[:100].hex(' ').upper()}\n"
+                    f"TEXT: {preview}"
+                )
+            return f"{label}: sent {written}, NO RESPONSE"
+
         try:
             serial_port = get_serial_port(
                 device_name,
@@ -268,7 +286,7 @@ class PyRP360App(App):
 
             if not serial_port.is_open:
                 self.show_message(
-                    "STATE Test",
+                    "RP360 Read Test",
                     "Android sees the RP360, but the serial port did not open."
                 )
                 return
@@ -276,34 +294,63 @@ class PyRP360App(App):
             time.sleep(1.0)
             serial_port.reset_input_buffer()
 
-            # This is the exact STATE packet used by the original Linux
-            # PyRP360 implementation. Send it alone to avoid side effects
-            # on subsequent commands.
-            command = bytes.fromhex(
-                "55 16 00 43 00 00 00 00"
-            ) + b'["rp",0,"STATE"]'
+            results = []
 
-            bytes_written = serial_port.write(command)
-            time.sleep(0.5)
-            response = collect_response(serial_port)
+            # Match the original Linux PyRP360 startup order and command IDs.
+            startup_commands = [
+                ("STATE", bytes.fromhex(
+                    "55 16 00 43 00 00 00 00"
+                ) + b'["rp",0,"STATE"]'),
+                ("VERSION", b'["rp",1,"VERSION"]'),
+                ("SBS", b'["sbs",2,"",1]'),
+                ("SYNC", b'["rp",3,"system/SYNC"]'),
+            ]
 
-            if response:
-                response_text = (
-                    f"{len(response)} bytes received\n"
-                    f"HEX: {response.hex(' ').upper()}\n"
-                    f"TEXT: {response.decode('ISO-8859-1', errors='replace')}"
+            for label, command in startup_commands:
+                written, response = send_and_read(
+                    serial_port, command, label
+                )
+                results.append(describe(label, written, response))
+
+            # Read-only active-preset retrieval, matching Device.get_active_preset()
+            # in the original Linux project. This does not change the pedal.
+            preset_commands = [
+                ("PRESET request", b'["rc",4,"preset"]'),
+                ("PRESET chunk 2", bytes.fromhex(
+                    "55 06 00 02 00 72 00 42 44"
+                )),
+                ("PRESET chunk 3", bytes.fromhex(
+                    "55 06 00 02 00 73 00 42 43"
+                )),
+            ]
+
+            preset_responses = []
+            for label, command in preset_commands:
+                written, response = send_and_read(
+                    serial_port, command, label
+                )
+                preset_responses.append(response)
+                results.append(describe(label, written, response))
+
+            total_preset_bytes = sum(len(item) for item in preset_responses)
+            if total_preset_bytes:
+                results.append(
+                    f"\nACTIVE PRESET READ: received {total_preset_bytes} "
+                    "total bytes across the three preset responses."
                 )
             else:
-                response_text = "No response bytes received."
+                results.append(
+                    "\nACTIVE PRESET READ: no preset response bytes received."
+                )
 
             self.show_message(
-                "RP360 STATE-Only Test",
-                f"Sent {bytes_written} bytes.\n\n{response_text}"
+                "RP360 Active Preset Read Test",
+                "\n\n".join(results)
             )
 
         except Exception as error:
             self.show_message(
-                "STATE Test Failed",
+                "RP360 Read Test Failed",
                 f"{type(error).__name__}: {error}"
             )
 
