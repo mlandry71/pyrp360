@@ -338,58 +338,61 @@ class PyRP360App(App):
                 "total bytes across the three preset responses."
             )
 
-            # Reassemble the three framed responses using the same offsets
-            # as the original Linux PyRP360 Device.get_active_preset().
-            if all(preset_responses):
-                first, second, third = preset_responses
+            # A shorter preset may finish in response 2. The original
+            # Linux driver stops reading once it sees the closing JSON bracket,
+            # so response 3 can legitimately be empty.
+            preset_parts = []
 
-                third_start = 8
-                if len(third) > 1 and third[1] == 0:
-                    third_start = 10
+            for index, response in enumerate(preset_responses):
+                if not response:
+                    continue
 
-                preset_bytes = (
-                    first[10:-1]
-                    + second[10:-1]
-                    + third[third_start:-1]
-                )
-
-                json_start = preset_bytes.find(b"{")
-                json_end = preset_bytes.rfind(b"]")
-
-                if json_start >= 0 and json_end > json_start:
-                    json_bytes = preset_bytes[json_start:json_end]
-
-                    try:
-                        preset_data = json.loads(
-                            json_bytes.decode("utf-8")
-                        )
-
-                        if (
-                            isinstance(preset_data, dict)
-                            and isinstance(preset_data.get("preset"), dict)
-                        ):
-                            # Display the preset returned by the pedal.
-                            self.display_imported_preset(preset_data)
-                            return
-
-                        results.append(
-                            "\\nPRESET DECODE: JSON was received, but "
-                            "it did not contain a valid preset object."
-                        )
-
-                    except (UnicodeDecodeError, json.JSONDecodeError) as error:
-                        results.append(
-                            f"\\nPRESET DECODE FAILED: {error}"
-                        )
+                if index == 2:
+                    # The third USB frame has a different header length
+                    # depending on the frame's second byte.
+                    frame_start = (
+                        8 if len(response) > 1 and response[1] != 0 else 10
+                    )
                 else:
+                    frame_start = 10
+
+                if len(response) > frame_start:
+                    preset_parts.append(response[frame_start:-1])
+
+            preset_bytes = b"".join(preset_parts)
+
+            json_start = preset_bytes.find(b"{")
+            json_end = preset_bytes.rfind(b"]")
+
+            if json_start >= 0 and json_end > json_start:
+                json_bytes = preset_bytes[json_start:json_end]
+
+                try:
+                    preset_data = json.loads(
+                        json_bytes.decode("utf-8")
+                    )
+
+                    if (
+                        isinstance(preset_data, dict)
+                        and isinstance(preset_data.get("preset"), dict)
+                    ):
+                        # Display the preset returned by the pedal.
+                        self.display_imported_preset(preset_data)
+                        return
+
                     results.append(
-                        "\\nPRESET DECODE FAILED: Could not locate the "
-                        "JSON preset data in the USB responses."
+                        "\nPRESET DECODE: JSON was received, but "
+                        "it did not contain a valid preset object."
+                    )
+
+                except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                    results.append(
+                        f"\nPRESET DECODE FAILED: {error}"
                     )
             else:
                 results.append(
-                    "\\nPRESET DECODE SKIPPED: One or more preset "
-                    "responses were empty."
+                    "\nPRESET DECODE FAILED: Could not locate the "
+                    "JSON preset data in the received USB frames."
                 )
 
             self.show_message(
