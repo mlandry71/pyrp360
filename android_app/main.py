@@ -237,10 +237,10 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Reproduce the original desktop app's read-only startup sequence."""
+        """Isolate VERSION from STATE while retaining the later read-only tests."""
         serial_port = None
 
-        def collect_response(port, total_timeout=2.0, quiet_period=0.30):
+        def collect_response(port, total_timeout=2.5, quiet_period=0.35):
             received = bytearray()
             deadline = time.time() + total_timeout
             last_byte_time = None
@@ -283,39 +283,41 @@ class PyRP360App(App):
                 )
                 return
 
-            # These are the four read-only startup commands, in the exact
-            # order and with the exact command IDs used by original device.py.
+            # Allow Android's USB CDC connection to settle before the first
+            # request. VERSION is deliberately first to isolate STATE.
+            time.sleep(1.0)
+
             commands = [
-                ("STATE (ID 0)", bytes.fromhex(
+                ("VERSION (ID 1, first)", b'["rp",1,"VERSION"]'),
+                ("STATE (ID 0, second)", bytes.fromhex(
                     "55 16 00 43 00 00 00 00"
                 ) + b'["rp",0,"STATE"]'),
-                ("VERSION (ID 1)", b'["rp",1,"VERSION"]'),
                 ("SBS (ID 2)", b'["sbs",2,"",1]'),
                 ("SYNC (ID 3)", b'["rp",3,"system/SYNC"]'),
             ]
 
             results = []
             for label, command in commands:
-                serial_port.write(command)
+                serial_port.reset_input_buffer()
+                bytes_written = serial_port.write(command)
                 time.sleep(0.5)
                 response = collect_response(serial_port)
                 results.append(
-                    f"{label}:\n{format_response(response)}"
+                    f"{label}: sent {bytes_written} bytes\n"
+                    f"{format_response(response)}"
                 )
-                # Match original Device._read(): discard any trailing bytes
-                # after the response has been collected.
                 serial_port.reset_input_buffer()
 
             self.show_message(
-                "RP360 Startup Communication Test",
+                "RP360 Isolated Command Test",
                 "\n\n".join(results)
             )
 
         except Exception as error:
             self.show_message(
-                "USB Startup Test Failed",
+                "USB Test Failed",
                 "The RP360 was detected and Android permission is granted, "
-                "but the startup sequence failed:\n\n"
+                "but the command test failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
