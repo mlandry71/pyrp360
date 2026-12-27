@@ -64,7 +64,7 @@ class PyRP360App(App):
         header = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            height=150,
+            height=198,
             spacing=4
         )
 
@@ -797,7 +797,7 @@ class PyRP360App(App):
             return bytes(received)
 
         def send_command(command, label, require_response=True):
-            serial_port.write(command.encode("utf-8"))
+            serial_port.write(command if isinstance(command, bytes) else command.encode("utf-8"))
             response = collect_response(serial_port)
             if require_response and not response:
                 raise RuntimeError(f"No response to {label}; stopping the save.")
