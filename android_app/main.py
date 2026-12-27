@@ -237,7 +237,7 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Send the read-only VERSION command and collect all USB chunks."""
+        """Send only the original read-only STATE command and collect its reply."""
         serial_port = None
 
         def collect_response(port, total_timeout=2.5, quiet_period=0.35):
@@ -246,8 +246,6 @@ class PyRP360App(App):
             last_byte_time = None
 
             while time.time() < deadline:
-                # On this Android CDC driver, in_waiting performs one
-                # USB bulk read (up to 50 ms) and may return only one chunk.
                 waiting = port.in_waiting
                 if waiting > 0:
                     chunk = port.read(waiting)
@@ -257,7 +255,6 @@ class PyRP360App(App):
                 elif received and last_byte_time is not None:
                     if time.time() - last_byte_time >= quiet_period:
                         break
-
                 time.sleep(0.02)
 
             return bytes(received)
@@ -277,34 +274,38 @@ class PyRP360App(App):
                 )
                 return
 
-            # The original desktop app sends this unframed read-only command.
-            serial_port.write(b'["rp",1,"VERSION"]')
-            time.sleep(0.5)
+            # Exact command from the original desktop commands.py:
+            # cmd_state = 'U\\x16\\x00C\\x00\\x00\\x00\\x00["rp",0,"STATE"]'
+            state_command = bytes.fromhex(
+                "55 16 00 43 00 00 00 00"
+            ) + b'["rp",0,"STATE"]'
 
+            bytes_written = serial_port.write(state_command)
+            time.sleep(0.5)
             response = collect_response(serial_port)
 
             if response:
                 result = (
-                    f"{len(response)} bytes received\n"
+                    f"Sent {bytes_written} command bytes.\n"
+                    f"Received {len(response)} response bytes.\n"
                     f"HEX: {response.hex(' ').upper()}\n"
                     f"TEXT: {response.decode('ISO-8859-1', errors='replace')}"
                 )
-                title = "RP360 VERSION Reply Received"
+                title = "RP360 STATE Reply Received"
             else:
                 result = (
-                    "No bytes received after the VERSION command.\n\n"
-                    "The serial port opened, but the pedal did not return "
-                    "data during the collection window."
+                    f"Sent {bytes_written} command bytes.\n"
+                    "No response bytes received during the collection window."
                 )
-                title = "No VERSION Reply"
+                title = "No STATE Reply"
 
             self.show_message(title, result)
 
         except Exception as error:
             self.show_message(
-                "USB Serial Test Failed",
+                "USB STATE Test Failed",
                 "The RP360 was detected and Android permission is granted, "
-                "but the VERSION test failed:\n\n"
+                "but the STATE test failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
