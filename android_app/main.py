@@ -120,8 +120,21 @@ class PyRP360App(App):
         )
         send_row.add_widget(send_button)
 
+        memory_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=44,
+            spacing=6
+        )
+        memory_button = Button(text="Save to Slot 54")
+        memory_button.bind(
+            on_release=lambda btn: self.save_to_slot_54_confirmation()
+        )
+        memory_row.add_widget(memory_button)
+
         header.add_widget(action_row)
         header.add_widget(send_row)
+        header.add_widget(memory_row)
         root.add_widget(header)
 
         effect_scroll = ScrollView(size_hint_y=0.42)
@@ -616,6 +629,292 @@ class PyRP360App(App):
             self.show_message(
                 "Send to Pedal Failed",
                 f"{type(error).__name__}: {error}"
+            )
+        finally:
+            if serial_port is not None:
+                try:
+                    serial_port.close()
+                except Exception:
+                    pass
+
+    def save_to_slot_54_confirmation(self):
+        """Read user slot 54, then ask before overwriting that exact slot."""
+        if not isinstance(self.imported_preset, dict):
+            self.show_message(
+                "Save to Pedal Memory",
+                "Load or read a preset first."
+            )
+            return
+
+        serial_port = None
+
+        def collect_response(port, total_timeout=2.0, quiet_period=0.3):
+            received = bytearray()
+            deadline = time.time() + total_timeout
+            last_byte_time = None
+            while time.time() < deadline:
+                waiting = port.in_waiting
+                if waiting > 0:
+                    chunk = port.read(waiting)
+                    if chunk:
+                        received.extend(chunk)
+                        last_byte_time = time.time()
+                elif received and last_byte_time is not None:
+                    if time.time() - last_byte_time >= quiet_period:
+                        break
+                time.sleep(0.02)
+            return bytes(received)
+
+        try:
+            pedal = next(
+                (
+                    device for device in usb.get_usb_device_list()
+                    if int(device.getVendorId()) == 0x1210
+                    and int(device.getProductId()) == 0x0032
+                ),
+                None
+            )
+            if pedal is None:
+                raise RuntimeError("RP360 not found. Check the USB OTG connection.")
+            if not usb.has_usb_permission(pedal):
+                usb.request_usb_permission(pedal)
+                self.show_message(
+                    "USB Permission Required",
+                    "Allow Android's USB prompt, then tap Save to Slot 54 again."
+                )
+                return
+
+            serial_port = get_serial_port(
+                str(pedal.getDeviceName()),
+                baudrate=115200,
+                timeout=0.0
+            )
+            if not serial_port.is_open:
+                raise RuntimeError("The RP360 serial port could not be opened.")
+
+            time.sleep(0.5)
+            serial_port.reset_input_buffer()
+            startup = [
+                bytes.fromhex("55 16 00 43 00 00 00 00") + b'["rp",0,"STATE"]',
+                b'["rp",1,"VERSION"]',
+                b'["sbs",2,"",1]',
+                b'["rp",3,"system/SYNC"]',
+            ]
+            for command in startup:
+                serial_port.write(command)
+                time.sleep(0.5)
+                collect_response(serial_port)
+
+            # Slot labels are 1-based; the original driver addresses slot 54 as index 53.
+            serial_port.write(b'["rp",4,"banks/user/53/name"]')
+            current_response = collect_response(serial_port)
+            if not current_response:
+                raise RuntimeError("No response while reading the current name in user slot 54.")
+            decoded = current_response.decode("ISO-8859-1", errors="ignore")
+            bracketed = decoded[decoded.find("["):decoded.rfind("]") + 1]
+            try:
+                parsed = json.loads(bracketed)
+                current_name = str(parsed[3]) if len(parsed) > 3 else "Unknown"
+            except Exception:
+                pieces = bracketed.strip("[]").split(",")
+                current_name = pieces[3].strip().strip('"') if len(pieces) > 3 else "Unknown"
+
+            serial_port.close()
+            serial_port = None
+
+            content = BoxLayout(
+                orientation="vertical",
+                padding=10,
+                spacing=10
+            )
+            content.add_widget(Label(
+                text=(
+                    "Overwrite USER slot 54 permanently?\n\n"
+                    f"Current slot name: {current_name}\n"
+                    f"New preset name: {self._loaded_preset_name()}\n\n"
+                    "Only user slot 54 will be written. Factory presets "
+                    "will not be touched."
+                )
+            ))
+            buttons = BoxLayout(
+                size_hint_y=None,
+                height=48,
+                spacing=8
+            )
+            popup = Popup(
+                title="Confirm Permanent Save",
+                content=content,
+                size_hint=(0.92, 0.52)
+            )
+            confirm = Button(text="Overwrite Slot 54")
+            cancel = Button(text="Cancel")
+            confirm.bind(
+                on_release=lambda btn: self._write_preset_to_slot_54(popup)
+            )
+            cancel.bind(on_release=lambda btn: popup.dismiss())
+            buttons.add_widget(confirm)
+            buttons.add_widget(cancel)
+            content.add_widget(buttons)
+            popup.open()
+
+        except Exception as error:
+            self.show_message(
+                "Cannot Prepare Slot 54 Save",
+                f"{type(error).__name__}: {error}"
+            )
+        finally:
+            if serial_port is not None:
+                try:
+                    serial_port.close()
+                except Exception:
+                    pass
+
+    def _loaded_preset_name(self):
+        source = self.imported_preset if isinstance(self.imported_preset, dict) else {}
+        preset = source.get("preset", source)
+        return str(preset.get("name", "Loaded preset"))[:32]
+
+    def _write_preset_to_slot_54(self, confirmation_popup):
+        """Write only user-bank slot 54 using the original PyRP360 command sequence."""
+        confirmation_popup.dismiss()
+        serial_port = None
+
+        def collect_response(port, total_timeout=3.0, quiet_period=0.35):
+            received = bytearray()
+            deadline = time.time() + total_timeout
+            last_byte_time = None
+            while time.time() < deadline:
+                waiting = port.in_waiting
+                if waiting > 0:
+                    chunk = port.read(waiting)
+                    if chunk:
+                        received.extend(chunk)
+                        last_byte_time = time.time()
+                elif received and last_byte_time is not None:
+                    if time.time() - last_byte_time >= quiet_period:
+                        break
+                time.sleep(0.02)
+            return bytes(received)
+
+        def send_command(command, label, require_response=True):
+            serial_port.write(command.encode("utf-8"))
+            response = collect_response(serial_port)
+            if require_response and not response:
+                raise RuntimeError(f"No response to {label}; stopping the save.")
+            return response
+
+        try:
+            source = json.loads(json.dumps(self.imported_preset))
+            preset_data = source.get("preset", source)
+            if not isinstance(preset_data, dict):
+                raise ValueError("The loaded preset data is not an object.")
+            effect_chain = preset_data.get("fxc")
+            if not isinstance(effect_chain, dict):
+                raise ValueError("The loaded preset has no valid effect chain.")
+
+            for index in range(10):
+                slot = effect_chain.get(str(index))
+                if not isinstance(slot, dict):
+                    continue
+                effect_data = slot.get("fx")
+                if isinstance(effect_data, dict):
+                    effect_name = effect_data.get("name")
+                    parameter_data = effect_data
+                else:
+                    effect_name = slot.get("name")
+                    parameter_data = slot
+                if not effect_name:
+                    continue
+                for param, value in self.effect_values.get(effect_name, {}).items():
+                    if param in parameter_data:
+                        parameter_data[param] = value
+                if "ENABLE" in slot and effect_name in self.imported_enabled:
+                    slot["ENABLE"] = 1 if self.imported_enabled[effect_name] else 0
+
+            pedal = next(
+                (
+                    device for device in usb.get_usb_device_list()
+                    if int(device.getVendorId()) == 0x1210
+                    and int(device.getProductId()) == 0x0032
+                ),
+                None
+            )
+            if pedal is None:
+                raise RuntimeError("RP360 not found. Check the USB OTG connection.")
+            if not usb.has_usb_permission(pedal):
+                usb.request_usb_permission(pedal)
+                self.show_message(
+                    "USB Permission Required",
+                    "Allow Android's USB prompt, then tap Save to Slot 54 again."
+                )
+                return
+
+            serial_port = get_serial_port(
+                str(pedal.getDeviceName()),
+                baudrate=115200,
+                timeout=0.0
+            )
+            if not serial_port.is_open:
+                raise RuntimeError("The RP360 serial port could not be opened.")
+            time.sleep(0.5)
+            serial_port.reset_input_buffer()
+
+            startup = [
+                bytes.fromhex("55 16 00 43 00 00 00 00") + b'["rp",0,"STATE"]',
+                b'["rp",1,"VERSION"]',
+                b'["sbs",2,"",1]',
+                b'["rp",3,"system/SYNC"]',
+            ]
+            for command in startup:
+                serial_port.write(command)
+                time.sleep(0.5)
+                collect_response(serial_port)
+
+            # Send edited preset to the active buffer using the same SSC framing as Send to Pedal.
+            ssc = (
+                '["ssc", 4, "", '
+                + json.dumps({"preset": preset_data}, separators=(",", ":"), ensure_ascii=True)
+                + "]"
+            )
+            compact = []
+            in_quotes = False
+            for character in ssc:
+                if character == '"':
+                    in_quotes = not in_quotes
+                    compact.append(character)
+                elif in_quotes or character != " ":
+                    compact.append(character)
+            compact_ssc = "".join(compact)
+            wire_data = b"".join(
+                (compact_ssc[offset:offset + 249] + "\\n").encode("utf-8")
+                for offset in range(0, len(compact_ssc), 249)
+            )
+            serial_port.write(wire_data)
+            ssc_response = collect_response(serial_port, 5.0, 0.4)
+            if not ssc_response:
+                raise RuntimeError("The pedal did not respond to the preset transfer. No memory save was attempted.")
+
+            send_command(b'["rp",5,"system/PRESETDIRTY"]', "mark preset dirty")
+            send_command(b'["mc",6,"preset","banks/user/53"]', "store to user slot 54")
+            new_name = json.dumps(self._loaded_preset_name(), ensure_ascii=True)
+            send_command(
+                '["sp",7,"preset/name",'.encode("utf-8") + new_name.encode("utf-8") + b']',
+                "set saved preset name"
+            )
+
+            self.show_message(
+                "Slot 54 Save Sent",
+                "The RP360 responded to the preset transfer and the original "
+                "store/name commands were sent for USER slot 54.\n\n"
+                "Please tap USB to read the pedal back and confirm the saved "
+                "slot name and preset contents before relying on this save."
+            )
+
+        except Exception as error:
+            self.show_message(
+                "Save to Slot 54 Failed",
+                f"{type(error).__name__}: {error}\n\n"
+                "Do not assume the preset was saved. Read slot 54 back to check."
             )
         finally:
             if serial_port is not None:
