@@ -237,7 +237,7 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Isolate VERSION from STATE while retaining the later read-only tests."""
+        """Test the three RP360 startup commands that do not use STATE."""
         serial_port = None
 
         def collect_response(port, total_timeout=2.5, quiet_period=0.35):
@@ -283,15 +283,12 @@ class PyRP360App(App):
                 )
                 return
 
-            # Allow Android's USB CDC connection to settle before the first
-            # request. VERSION is deliberately first to isolate STATE.
             time.sleep(1.0)
 
+            # STATE is deliberately omitted: the previous test showed that
+            # it was followed by missing VERSION and SBS replies.
             commands = [
-                ("VERSION (ID 1, first)", b'["rp",1,"VERSION"]'),
-                ("STATE (ID 0, second)", bytes.fromhex(
-                    "55 16 00 43 00 00 00 00"
-                ) + b'["rp",0,"STATE"]'),
+                ("VERSION (ID 1)", b'["rp",1,"VERSION"]'),
                 ("SBS (ID 2)", b'["sbs",2,"",1]'),
                 ("SYNC (ID 3)", b'["rp",3,"system/SYNC"]'),
             ]
@@ -309,15 +306,13 @@ class PyRP360App(App):
                 serial_port.reset_input_buffer()
 
             self.show_message(
-                "RP360 Isolated Command Test",
+                "RP360 Test Without STATE",
                 "\n\n".join(results)
             )
 
         except Exception as error:
             self.show_message(
                 "USB Test Failed",
-                "The RP360 was detected and Android permission is granted, "
-                "but the command test failed:\n\n"
                 f"{type(error).__name__}: {error}"
             )
 
