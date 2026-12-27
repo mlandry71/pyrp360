@@ -64,7 +64,7 @@ class PyRP360App(App):
         header = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            height=100,
+            height=150,
             spacing=4
         )
 
@@ -107,7 +107,21 @@ class PyRP360App(App):
         action_row.add_widget(import_button)
         action_row.add_widget(usb_button)
 
+        send_row = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=44,
+            spacing=6
+        )
+
+        send_button = Button(text="Send to Pedal")
+        send_button.bind(
+            on_release=lambda btn: self.send_preset_confirmation()
+        )
+        send_row.add_widget(send_button)
+
         header.add_widget(action_row)
+        header.add_widget(send_row)
         root.add_widget(header)
 
         effect_scroll = ScrollView(size_hint_y=0.42)
@@ -406,6 +420,203 @@ class PyRP360App(App):
                 f"{type(error).__name__}: {error}"
             )
 
+        finally:
+            if serial_port is not None:
+                try:
+                    serial_port.close()
+                except Exception:
+                    pass
+
+    def send_preset_confirmation(self):
+        """Confirm sending the loaded preset to the RP360's active buffer."""
+        if not isinstance(self.imported_preset, dict):
+            self.show_message(
+                "Send to Pedal",
+                "Import a preset or read one from the pedal first, then load it."
+            )
+            return
+
+        content = BoxLayout(
+            orientation="vertical",
+            padding=10,
+            spacing=10
+        )
+        content.add_widget(Label(
+            text=(
+                "Send the currently loaded preset to the RP360?\n\n"
+                "This changes the active preset only. It does NOT write "
+                "to permanent pedal memory."
+            )
+        ))
+
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=48,
+            spacing=8
+        )
+        popup = Popup(
+            title="Confirm Send",
+            content=content,
+            size_hint=(0.9, 0.42)
+        )
+        send_button = Button(text="Send")
+        cancel_button = Button(text="Cancel")
+        send_button.bind(
+            on_release=lambda btn: self._send_preset_to_pedal(popup)
+        )
+        cancel_button.bind(
+            on_release=lambda btn: popup.dismiss()
+        )
+        buttons.add_widget(send_button)
+        buttons.add_widget(cancel_button)
+        content.add_widget(buttons)
+        popup.open()
+
+    def _send_preset_to_pedal(self, confirmation_popup):
+        """Send a preset using the original PyRP360 SSC command protocol."""
+        confirmation_popup.dismiss()
+        serial_port = None
+
+        def collect_response(port, total_timeout=1.5, quiet_period=0.25):
+            received = bytearray()
+            deadline = time.time() + total_timeout
+            last_byte_time = None
+            while time.time() < deadline:
+                waiting = port.in_waiting
+                if waiting > 0:
+                    chunk = port.read(waiting)
+                    if chunk:
+                        received.extend(chunk)
+                        last_byte_time = time.time()
+                elif received and last_byte_time is not None:
+                    if time.time() - last_byte_time >= quiet_period:
+                        break
+                time.sleep(0.02)
+            return bytes(received)
+
+        try:
+            # Copy the imported/read preset; never mutate the local source.
+            source = json.loads(json.dumps(self.imported_preset))
+            preset_data = source.get("preset", source)
+            if not isinstance(preset_data, dict):
+                raise ValueError("The loaded preset data is not an object.")
+            effect_chain = preset_data.get("fxc")
+            if not isinstance(effect_chain, dict):
+                raise ValueError("The loaded preset has no valid effect chain.")
+
+            # Merge the current editor values and effect ON/OFF states.
+            for index in range(10):
+                slot = effect_chain.get(str(index))
+                if not isinstance(slot, dict):
+                    continue
+                effect_data = slot.get("fx")
+                if isinstance(effect_data, dict):
+                    effect_name = effect_data.get("name")
+                    parameter_data = effect_data
+                else:
+                    effect_name = slot.get("name")
+                    parameter_data = slot
+                if not effect_name:
+                    continue
+                for param, value in self.effect_values.get(effect_name, {}).items():
+                    if param in parameter_data:
+                        parameter_data[param] = value
+                if "ENABLE" in slot and effect_name in self.imported_enabled:
+                    slot["ENABLE"] = 1 if self.imported_enabled[effect_name] else 0
+
+            # Locate the RP360 and obtain Android USB permission if needed.
+            pedal = None
+            for device in usb.get_usb_device_list():
+                try:
+                    if int(device.getVendorId()) == 0x1210 and int(device.getProductId()) == 0x0032:
+                        pedal = device
+                        break
+                except Exception:
+                    continue
+            if pedal is None:
+                raise RuntimeError("RP360 not found. Check the USB OTG connection.")
+            if not usb.has_usb_permission(pedal):
+                usb.request_usb_permission(pedal)
+                self.show_message(
+                    "USB Permission Required",
+                    "Allow Android's USB permission prompt, then tap Send to Pedal again."
+                )
+                return
+
+            serial_port = get_serial_port(
+                str(pedal.getDeviceName()),
+                baudrate=115200,
+                timeout=0.0
+            )
+            if not serial_port.is_open:
+                raise RuntimeError("The RP360 serial port could not be opened.")
+
+            time.sleep(0.5)
+            serial_port.reset_input_buffer()
+
+            # Match the original startup sequence; the SSC command uses ID 4.
+            startup_commands = [
+                bytes.fromhex("55 16 00 43 00 00 00 00") + b'["rp",0,"STATE"]',
+                b'["rp",1,"VERSION"]',
+                b'["sbs",2,"",1]',
+                b'["rp",3,"system/SYNC"]',
+            ]
+            for command_bytes in startup_commands:
+                serial_port.write(command_bytes)
+                time.sleep(0.5)
+                collect_response(serial_port)
+
+            # The pedal expects {"preset": <preset object>} inside the SSC command.
+            command = (
+                '["ssc", 4, "", '
+                + json.dumps({"preset": preset_data}, separators=(",", ":"), ensure_ascii=True)
+                + "]"
+            )
+
+            # Match the desktop driver's 249-character newline-delimited chunks.
+            compact = []
+            inside_quotes = False
+            for character in command:
+                if character == '"':
+                    inside_quotes = not inside_quotes
+                    compact.append(character)
+                elif inside_quotes or character != " ":
+                    compact.append(character)
+            compact_command = "".join(compact)
+            wire_data = b"".join(
+                (compact_command[offset:offset + 249] + "\n").encode("utf-8")
+                for offset in range(0, len(compact_command), 249)
+            )
+
+            written = serial_port.write(wire_data)
+            time.sleep(0.5)
+            response = collect_response(
+                serial_port,
+                total_timeout=5.0,
+                quiet_period=0.4
+            )
+
+            if response:
+                message = (
+                    f"Sent {written} bytes. Pedal returned {len(response)} bytes.\n\n"
+                    f"HEX: {response[:120].hex(' ').upper()}\n\n"
+                    "The preset was sent to the active preset buffer only. "
+                    "Permanent pedal memory was not written. Tap USB to read "
+                    "the active preset back and verify it."
+                )
+            else:
+                message = (
+                    f"Sent {written} bytes, but the pedal returned no response. "
+                    "Do not assume it accepted the preset. Tap USB to read "
+                    "the active preset and check."
+                )
+            self.show_message("Send to Pedal", message)
+
+        except Exception as error:
+            self.show_message(
+                "Send to Pedal Failed",
+                f"{type(error).__name__}: {error}"
+            )
         finally:
             if serial_port is not None:
                 try:
