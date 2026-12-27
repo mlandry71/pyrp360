@@ -237,10 +237,10 @@ class PyRP360App(App):
             )
 
     def test_usb_serial(self, device_name, product_name):
-        """Test the three RP360 startup commands that do not use STATE."""
+        """Test the original RP360 STATE packet by itself."""
         serial_port = None
 
-        def collect_response(port, total_timeout=2.5, quiet_period=0.35):
+        def collect_response(port, total_timeout=3.0, quiet_period=0.4):
             received = bytearray()
             deadline = time.time() + total_timeout
             last_byte_time = None
@@ -259,15 +259,6 @@ class PyRP360App(App):
 
             return bytes(received)
 
-        def format_response(data):
-            if not data:
-                return "No response"
-            return (
-                f"{len(data)} bytes\n"
-                f"HEX: {data.hex(' ').upper()}\n"
-                f"TEXT: {data.decode('ISO-8859-1', errors='replace')}"
-            )
-
         try:
             serial_port = get_serial_port(
                 device_name,
@@ -277,42 +268,42 @@ class PyRP360App(App):
 
             if not serial_port.is_open:
                 self.show_message(
-                    "USB Serial Test",
-                    "Android sees the RP360 and permission is granted, "
-                    "but the serial port did not open."
+                    "STATE Test",
+                    "Android sees the RP360, but the serial port did not open."
                 )
                 return
 
             time.sleep(1.0)
+            serial_port.reset_input_buffer()
 
-            # STATE is deliberately omitted: the previous test showed that
-            # it was followed by missing VERSION and SBS replies.
-            commands = [
-                ("VERSION (ID 1)", b'["rp",1,"VERSION"]'),
-                ("SBS (ID 2)", b'["sbs",2,"",1]'),
-                ("SYNC (ID 3)", b'["rp",3,"system/SYNC"]'),
-            ]
+            # This is the exact STATE packet used by the original Linux
+            # PyRP360 implementation. Send it alone to avoid side effects
+            # on subsequent commands.
+            command = bytes.fromhex(
+                "55 16 00 43 00 00 00 00"
+            ) + b'["rp",0,"STATE"]'
 
-            results = []
-            for label, command in commands:
-                serial_port.reset_input_buffer()
-                bytes_written = serial_port.write(command)
-                time.sleep(0.5)
-                response = collect_response(serial_port)
-                results.append(
-                    f"{label}: sent {bytes_written} bytes\n"
-                    f"{format_response(response)}"
+            bytes_written = serial_port.write(command)
+            time.sleep(0.5)
+            response = collect_response(serial_port)
+
+            if response:
+                response_text = (
+                    f"{len(response)} bytes received\n"
+                    f"HEX: {response.hex(' ').upper()}\n"
+                    f"TEXT: {response.decode('ISO-8859-1', errors='replace')}"
                 )
-                serial_port.reset_input_buffer()
+            else:
+                response_text = "No response bytes received."
 
             self.show_message(
-                "RP360 Test Without STATE",
-                "\n\n".join(results)
+                "RP360 STATE-Only Test",
+                f"Sent {bytes_written} bytes.\n\n{response_text}"
             )
 
         except Exception as error:
             self.show_message(
-                "USB Test Failed",
+                "STATE Test Failed",
                 f"{type(error).__name__}: {error}"
             )
 
