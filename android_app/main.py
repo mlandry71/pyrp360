@@ -57,47 +57,38 @@ class PyRP360App(App):
         root = BoxLayout(
             orientation="vertical",
             padding=dp(8),
-            spacing=dp(6)
+            spacing=dp(5)
         )
-
         header = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            height=dp(178),
+            height=dp(170),
             spacing=dp(4)
         )
-
         header.add_widget(Label(
             text="PyRP360",
-            font_size="25sp",
+            font_size="24sp",
             bold=True,
             size_hint_y=None,
-            height=dp(38)
+            height=dp(34)
         ))
 
         def make_action_row(left_text, left_action, right_text, right_action):
             row = BoxLayout(
                 orientation="horizontal",
                 size_hint_y=None,
-                height=dp(42),
-                spacing=dp(6)
+                height=dp(40),
+                spacing=dp(5)
             )
-            left_button = Button(
-                text=left_text,
-                font_size="15sp",
-                background_normal="",
-                background_color=(0.20, 0.30, 0.43, 1)
-            )
-            right_button = Button(
-                text=right_text,
-                font_size="15sp",
-                background_normal="",
-                background_color=(0.20, 0.30, 0.43, 1)
-            )
-            left_button.bind(on_release=lambda btn: left_action())
-            right_button.bind(on_release=lambda btn: right_action())
-            row.add_widget(left_button)
-            row.add_widget(right_button)
+            for label, action in ((left_text, left_action), (right_text, right_action)):
+                button = Button(
+                    text=label,
+                    font_size="14sp",
+                    background_normal="",
+                    background_color=(0.20, 0.30, 0.43, 1)
+                )
+                button.bind(on_release=lambda btn, fn=action: fn())
+                row.add_widget(button)
             return row
 
         header.add_widget(make_action_row(
@@ -110,55 +101,39 @@ class PyRP360App(App):
         ))
         header.add_widget(make_action_row(
             "Send to Pedal", self.send_preset_confirmation,
-            "Save to Slot 54", self.save_to_slot_54_confirmation
+            "Save to User Slot", self.save_to_slot_confirmation
         ))
         root.add_widget(header)
 
-        main_scroll = ScrollView(
-            do_scroll_x=False,
-            do_scroll_y=True,
-            scroll_distance=dp(20),
-            bar_width=dp(5)
-        )
-
-        page = BoxLayout(
-            orientation="vertical",
+        root.add_widget(Label(
+            text="EFFECT CATEGORIES — tap a heading to expand or collapse",
+            font_size="15sp",
             size_hint_y=None,
-            spacing=dp(10),
-            padding=(dp(2), dp(4))
-        )
-        page.bind(minimum_height=page.setter("height"))
-
-        page.add_widget(Label(
-            text="1. Open a category, then choose an effect.",
-            font_size="16sp",
-            size_hint_y=None,
-            height=dp(34),
-            halign="left",
-            valign="middle"
+            height=dp(30)
         ))
 
+        category_scroll = ScrollView(
+            do_scroll_x=False,
+            do_scroll_y=True,
+            size_hint_y=0.46,
+            scroll_distance=dp(15),
+            bar_width=dp(5)
+        )
         effect_list = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=dp(5)
+            spacing=dp(4),
+            padding=(dp(2), dp(2))
         )
         effect_list.bind(minimum_height=effect_list.setter("height"))
-
         self.effect_buttons = {}
         category_names = {
-            "amp": "Amplifier",
-            "cmpr": "Compressor",
-            "dist": "Distortion",
-            "dly": "Delay",
-            "eq": "Equalizer",
-            "gate": "Gate",
-            "mod": "Modulation",
-            "rvb": "Reverb",
-            "vol": "Volume",
-            "wah": "Wah",
+            "amp": "Amplifier", "cmpr": "Compressor",
+            "dist": "Distortion", "dly": "Delay",
+            "eq": "Equalizer", "gate": "Gate",
+            "mod": "Modulation", "rvb": "Reverb",
+            "vol": "Volume", "wah": "Wah",
         }
-
         grouped_effects = {}
         for effect_name in sorted(self.effects):
             category = effect_name.split(".", 1)[0]
@@ -170,37 +145,29 @@ class PyRP360App(App):
         ):
             effects_in_category = grouped_effects[category]
             category_title = category_names.get(category, category.upper())
-
-            category_box = BoxLayout(
-                orientation="vertical",
-                size_hint_y=None,
-                height=0,
-                spacing=dp(5),
-                padding=(dp(4), dp(3))
-            )
-            effects_box = BoxLayout(
-                orientation="vertical",
-                size_hint_y=None,
-                spacing=dp(5)
-            )
-            effects_box.bind(minimum_height=effects_box.setter("height"))
-            category_box.add_widget(effects_box)
-
             category_button = Button(
                 text=f"+  {category_title} ({len(effects_in_category)})",
                 size_hint_y=None,
-                height=dp(52),
-                font_size="18sp",
+                height=dp(48),
+                font_size="17sp",
                 bold=True,
                 background_normal="",
                 background_color=(0.18, 0.25, 0.36, 1)
             )
+            effects_box = BoxLayout(
+                orientation="vertical",
+                size_hint_y=None,
+                height=0,
+                spacing=dp(4),
+                padding=(dp(5), dp(3))
+            )
+            effects_box.bind(minimum_height=effects_box.setter("height"))
 
             def toggle_category(
-                button, panel=category_box, title=category_title,
+                button, panel=effects_box, title=category_title,
                 count=len(effects_in_category)
             ):
-                if panel.height == 0:
+                if panel.height <= dp(1):
                     panel.height = panel.minimum_height
                     button.text = f"-  {title} ({count})"
                 else:
@@ -209,56 +176,56 @@ class PyRP360App(App):
 
             category_button.bind(on_release=toggle_category)
             effect_list.add_widget(category_button)
-
             for name in effects_in_category:
-                button = Button(
+                effect_button = Button(
                     text=name,
                     size_hint_y=None,
-                    height=dp(52),
-                    font_size="16sp",
+                    height=dp(46),
+                    font_size="15sp",
                     halign="left",
-                    padding=(dp(14), 0),
+                    padding=(dp(12), 0),
                     background_normal="",
                     background_color=(0.16, 0.17, 0.20, 1)
                 )
-                button.bind(
+                effect_button.bind(
                     on_release=lambda btn, n=name: self.show_effect(n)
                 )
-                self.effect_buttons[name] = button
-                effects_box.add_widget(button)
-
-            effect_list.add_widget(category_box)
+                self.effect_buttons[name] = effect_button
+                effects_box.add_widget(effect_button)
+            effect_list.add_widget(effects_box)
 
         self.refresh_effect_buttons()
-        page.add_widget(effect_list)
+        category_scroll.add_widget(effect_list)
+        root.add_widget(category_scroll)
 
-        page.add_widget(Label(
-            text="2. Adjust the selected effect below. Scroll this page to reach it.",
-            font_size="16sp",
+        root.add_widget(Label(
+            text="SELECTED EFFECT — adjust its settings here",
+            font_size="15sp",
             size_hint_y=None,
-            height=dp(42),
-            halign="left",
-            valign="middle"
+            height=dp(30)
         ))
-
+        details_scroll = ScrollView(
+            do_scroll_x=False,
+            do_scroll_y=True,
+            size_hint_y=0.54,
+            scroll_distance=dp(15),
+            bar_width=dp(5)
+        )
         self.details = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=dp(8),
+            spacing=dp(7),
             padding=(dp(4), dp(4))
         )
         self.details.bind(minimum_height=self.details.setter("height"))
         self.details.add_widget(Label(
-            text="No effect selected yet. Open a category above and tap an effect.",
+            text="Choose a category above, then tap an effect. Its controls will appear here.",
             font_size="16sp",
             size_hint_y=None,
-            height=dp(58)
+            height=dp(65)
         ))
-        page.add_widget(self.details)
-
-        main_scroll.add_widget(page)
-        root.add_widget(main_scroll)
-
+        details_scroll.add_widget(self.details)
+        root.add_widget(details_scroll)
         return root
 
     def check_usb_device(self):
@@ -715,8 +682,8 @@ class PyRP360App(App):
                 except Exception:
                     pass
 
-    def save_to_slot_54_confirmation(self):
-        """Read user slot 54, then ask before overwriting that exact slot."""
+    def save_to_slot_confirmation(self):
+        """Let the user choose a USER memory slot before saving."""
         if not isinstance(self.imported_preset, dict):
             self.show_message(
                 "Save to Pedal Memory",
@@ -724,6 +691,51 @@ class PyRP360App(App):
             )
             return
 
+        content = BoxLayout(
+            orientation="vertical",
+            padding=dp(12),
+            spacing=dp(10)
+        )
+        content.add_widget(Label(
+            text="Choose the USER memory slot to overwrite:",
+            size_hint_y=None,
+            height=dp(48),
+            font_size="16sp"
+        ))
+        slot_spinner = Spinner(
+            text="54",
+            values=tuple(str(number) for number in range(1, 101)),
+            size_hint_y=None,
+            height=dp(52),
+            font_size="18sp"
+        )
+        content.add_widget(slot_spinner)
+        buttons = BoxLayout(
+            size_hint_y=None,
+            height=dp(50),
+            spacing=dp(8)
+        )
+        popup = Popup(
+            title="Choose User Slot",
+            content=content,
+            size_hint=(0.88, 0.38)
+        )
+        continue_button = Button(text="Continue")
+        cancel_button = Button(text="Cancel")
+        continue_button.bind(
+            on_release=lambda btn: self._prepare_save_to_slot(
+                int(slot_spinner.text), popup
+            )
+        )
+        cancel_button.bind(on_release=lambda btn: popup.dismiss())
+        buttons.add_widget(continue_button)
+        buttons.add_widget(cancel_button)
+        content.add_widget(buttons)
+        popup.open()
+
+    def _prepare_save_to_slot(self, slot_number, chooser_popup):
+        """Read the selected USER slot name and confirm before overwriting."""
+        chooser_popup.dismiss()
         serial_port = None
 
         def collect_response(port, total_timeout=2.0, quiet_period=0.3):
@@ -758,7 +770,7 @@ class PyRP360App(App):
                 usb.request_usb_permission(pedal)
                 self.show_message(
                     "USB Permission Required",
-                    "Allow Android's USB prompt, then tap Save to Slot 54 again."
+                    "Allow Android's USB prompt, then choose the slot again."
                 )
                 return
 
@@ -769,7 +781,6 @@ class PyRP360App(App):
             )
             if not serial_port.is_open:
                 raise RuntimeError("The RP360 serial port could not be opened.")
-
             time.sleep(0.5)
             serial_port.reset_input_buffer()
             startup = [
@@ -783,11 +794,15 @@ class PyRP360App(App):
                 time.sleep(0.5)
                 collect_response(serial_port)
 
-            # Slot labels are 1-based; the original driver addresses slot 54 as index 53.
-            serial_port.write(b'["rp",4,"banks/user/53/name"]')
+            slot_index = slot_number - 1
+            serial_port.write(
+                f'["rp",4,"banks/user/{slot_index}/name"]'.encode("utf-8")
+            )
             current_response = collect_response(serial_port)
             if not current_response:
-                raise RuntimeError("No response while reading the current name in user slot 54.")
+                raise RuntimeError(
+                    f"No response while reading USER slot {slot_number}."
+                )
             decoded = current_response.decode("ISO-8859-1", errors="ignore")
             bracketed = decoded[decoded.find("["):decoded.rfind("]") + 1]
             try:
@@ -795,39 +810,44 @@ class PyRP360App(App):
                 current_name = str(parsed[3]) if len(parsed) > 3 else "Unknown"
             except Exception:
                 pieces = bracketed.strip("[]").split(",")
-                current_name = pieces[3].strip().strip('"') if len(pieces) > 3 else "Unknown"
+                current_name = (
+                    pieces[3].strip().strip('"')
+                    if len(pieces) > 3 else "Unknown"
+                )
 
             serial_port.close()
             serial_port = None
-
             content = BoxLayout(
                 orientation="vertical",
-                padding=10,
-                spacing=10
+                padding=dp(10),
+                spacing=dp(10)
             )
             content.add_widget(Label(
                 text=(
-                    "Overwrite USER slot 54 permanently?\n\n"
+                    f"Overwrite USER slot {slot_number} permanently?\n\n"
                     f"Current slot name: {current_name}\n"
                     f"New preset name: {self._loaded_preset_name()}\n\n"
-                    "Only user slot 54 will be written. Factory presets "
-                    "will not be touched."
-                )
+                    "Only this selected USER slot will be written. "
+                    "Factory presets will not be touched."
+                ),
+                font_size="15sp"
             ))
             buttons = BoxLayout(
                 size_hint_y=None,
-                height=48,
-                spacing=8
+                height=dp(50),
+                spacing=dp(8)
             )
             popup = Popup(
-                title="Confirm Permanent Save",
+                title=f"Confirm Save to Slot {slot_number}",
                 content=content,
-                size_hint=(0.92, 0.52)
+                size_hint=(0.92, 0.55)
             )
-            confirm = Button(text="Overwrite Slot 54")
+            confirm = Button(text=f"Overwrite Slot {slot_number}")
             cancel = Button(text="Cancel")
             confirm.bind(
-                on_release=lambda btn: self._write_preset_to_slot_54(popup)
+                on_release=lambda btn: self._write_preset_to_slot(
+                    slot_number, popup
+                )
             )
             cancel.bind(on_release=lambda btn: popup.dismiss())
             buttons.add_widget(confirm)
@@ -837,7 +857,7 @@ class PyRP360App(App):
 
         except Exception as error:
             self.show_message(
-                "Cannot Prepare Slot 54 Save",
+                "Cannot Prepare Save",
                 f"{type(error).__name__}: {error}"
             )
         finally:
@@ -852,8 +872,8 @@ class PyRP360App(App):
         preset = source.get("preset", source)
         return str(preset.get("name", "Loaded preset"))[:32]
 
-    def _write_preset_to_slot_54(self, confirmation_popup):
-        """Write only user-bank slot 54 using the original PyRP360 command sequence."""
+    def _write_preset_to_slot(self, slot_number, confirmation_popup):
+        """Write only the selected user-bank slot using the original command sequence."""
         confirmation_popup.dismiss()
         serial_port = None
 
@@ -973,7 +993,10 @@ class PyRP360App(App):
                 raise RuntimeError("The pedal did not respond to the preset transfer. No memory save was attempted.")
 
             send_command(b'["rp",5,"system/PRESETDIRTY"]', "mark preset dirty")
-            send_command(b'["mc",6,"preset","banks/user/53"]', "store to user slot 54")
+            send_command(
+                f'["mc",6,"preset","banks/user/{slot_number - 1}"]',
+                f"store to user slot {slot_number}"
+            )
             new_name = json.dumps(self._loaded_preset_name(), ensure_ascii=True)
             send_command(
                 '["sp",7,"preset/name",'.encode("utf-8") + new_name.encode("utf-8") + b']',
@@ -981,18 +1004,18 @@ class PyRP360App(App):
             )
 
             self.show_message(
-                "Slot 54 Save Sent",
+                f"Slot {slot_number} Save Sent",
                 "The RP360 responded to the preset transfer and the original "
                 "store/name commands were sent for USER slot 54.\n\n"
-                "Please tap USB to read the pedal back and confirm the saved "
+                f"Please read USER slot {slot_number} back to confirm its saved "
                 "slot name and preset contents before relying on this save."
             )
 
         except Exception as error:
             self.show_message(
-                "Save to Slot 54 Failed",
+                f"Save to Slot {slot_number} Failed",
                 f"{type(error).__name__}: {error}\n\n"
-                "Do not assume the preset was saved. Read slot 54 back to check."
+                f"Do not assume the preset was saved. Read USER slot {slot_number} back to check."
             )
         finally:
             if serial_port is not None:
