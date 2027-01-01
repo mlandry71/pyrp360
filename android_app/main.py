@@ -169,14 +169,29 @@ class PyRP360App(App):
             effects_box.bind(minimum_height=effects_box.setter("height"))
             category_panel.add_widget(effects_box)
 
+            expanded = {"value": False}
+
+            def update_category_height(
+                inner, height, panel=category_panel, state=expanded
+            ):
+                if state["value"]:
+                    panel.height = height + dp(4)
+
+            effects_box.bind(
+                height=update_category_height
+            )
+
             def toggle_category(
                 button, panel=category_panel, inner=effects_box,
-                title=category_title, count=len(effects_in_category)
+                state=expanded, title=category_title,
+                count=len(effects_in_category)
             ):
-                if panel.height <= dp(1):
+                if not state["value"]:
+                    state["value"] = True
                     panel.height = inner.height + dp(4)
                     button.text = f"-  {title} ({count})"
                 else:
+                    state["value"] = False
                     panel.height = 0
                     button.text = f"+  {title} ({count})"
 
