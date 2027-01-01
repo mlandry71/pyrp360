@@ -69,16 +69,16 @@ class PyRP360App(App):
 
         header.add_widget(Label(
             text="PyRP360",
-            font_size="23sp",
+            font_size="28sp",
             size_hint_y=None,
-            height=48
+            height=dp(54)
         ))
 
         action_row = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
-            height=48,
-            spacing=6
+            height=dp(56),
+            spacing=dp(8)
         )
 
         save_button = Button(text="Save")
@@ -109,8 +109,8 @@ class PyRP360App(App):
         send_row = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
-            height=44,
-            spacing=6
+            height=dp(54),
+            spacing=dp(8)
         )
 
         send_button = Button(text="Send to Pedal")
@@ -122,8 +122,8 @@ class PyRP360App(App):
         memory_row = BoxLayout(
             orientation="horizontal",
             size_hint_y=None,
-            height=44,
-            spacing=6
+            height=dp(54),
+            spacing=dp(8)
         )
         memory_button = Button(text="Save to Slot 54")
         memory_button.bind(
@@ -148,20 +148,89 @@ class PyRP360App(App):
             minimum_height=effect_list.setter("height")
         )
 
-        for name in sorted(self.effects):
-            button = Button(
-                text=name,
+        self.effect_buttons = {}
+        category_names = {
+            "amp": "Amplifier",
+            "cmpr": "Compressor",
+            "dist": "Distortion",
+            "dly": "Delay",
+            "eq": "Equalizer",
+            "gate": "Gate",
+            "mod": "Modulation",
+            "rvb": "Reverb",
+            "vol": "Volume",
+            "wah": "Wah",
+        }
+
+        grouped_effects = {}
+        for effect_name in sorted(self.effects):
+            category = effect_name.split(".", 1)[0]
+            grouped_effects.setdefault(category, []).append(effect_name)
+
+        for category in sorted(
+            grouped_effects,
+            key=lambda item: category_names.get(item, item.upper())
+        ):
+            effects_in_category = grouped_effects[category]
+            category_title = category_names.get(
+                category, category.upper()
+            )
+
+            category_box = BoxLayout(
+                orientation="vertical",
                 size_hint_y=None,
-                height=42
+                height=0,
+                spacing=dp(4),
+                padding=(dp(4), dp(2))
+            )
+            category_box.bind(
+                minimum_height=category_box.setter("height")
             )
 
-            button.bind(
-                on_release=lambda btn, n=name:
-                self.show_effect(n)
+            category_button = Button(
+                text=f"▶ {category_title} ({len(effects_in_category)})",
+                size_hint_y=None,
+                height=dp(56),
+                font_size="18sp",
+                bold=True,
+                background_normal="",
+                background_color=(0.20, 0.25, 0.34, 1)
             )
 
-            effect_list.add_widget(button)
+            def toggle_category(
+                button, panel=category_box, title=category_title,
+                count=len(effects_in_category)
+            ):
+                if panel.height == 0:
+                    panel.height = panel.minimum_height
+                    button.text = f"▼ {title} ({count})"
+                else:
+                    panel.height = 0
+                    button.text = f"▶ {title} ({count})"
 
+            category_button.bind(on_release=toggle_category)
+            effect_list.add_widget(category_button)
+
+            for name in effects_in_category:
+                button = Button(
+                    text=name,
+                    size_hint_y=None,
+                    height=dp(54),
+                    font_size="17sp",
+                    halign="left",
+                    padding=(dp(14), 0),
+                    background_normal=""
+                )
+                button.bind(
+                    on_release=lambda btn, n=name:
+                    self.show_effect(n)
+                )
+                self.effect_buttons[name] = button
+                category_box.add_widget(button)
+
+            effect_list.add_widget(category_box)
+
+        self.refresh_effect_buttons()
         effect_scroll.add_widget(effect_list)
         root.add_widget(effect_scroll)
 
@@ -1154,6 +1223,7 @@ class PyRP360App(App):
             self.effect_values[effect_name] = values
 
         self.save_settings()
+        self.refresh_effect_buttons()
 
         popup.dismiss()
 
@@ -1375,6 +1445,7 @@ class PyRP360App(App):
                 )
 
             self.save_settings()
+            self.refresh_effect_buttons()
 
             if self.active_effect_name:
                 self.show_effect(self.active_effect_name)
@@ -1403,6 +1474,21 @@ class PyRP360App(App):
         content.add_widget(buttons)
 
         popup.open()
+
+    def refresh_effect_buttons(self):
+        """Update the effect list so enabled effects are easy to identify."""
+        for effect_name, button in getattr(
+            self, "effect_buttons", {}
+        ).items():
+            enabled = self.imported_enabled.get(effect_name) is True
+            button.text = (
+                f"●  {effect_name}" if enabled
+                else f"○  {effect_name}"
+            )
+            button.background_color = (
+                (0.10, 0.48, 0.22, 1) if enabled
+                else (0.16, 0.17, 0.20, 1)
+            )
 
     def show_effect(self, name):
 
@@ -1453,6 +1539,7 @@ class PyRP360App(App):
                         self.imported_enabled[effect_name] = False
 
             self.imported_enabled[name] = new_state
+            self.refresh_effect_buttons()
 
             status_label.text = (
                 "Effect Status: ON" if new_state
