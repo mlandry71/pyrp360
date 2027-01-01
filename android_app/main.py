@@ -154,21 +154,27 @@ class PyRP360App(App):
                 background_normal="",
                 background_color=(0.18, 0.25, 0.36, 1)
             )
-            effects_box = BoxLayout(
+            category_panel = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
                 height=0,
+                padding=(dp(2), dp(2))
+            )
+            effects_box = BoxLayout(
+                orientation="vertical",
+                size_hint_y=None,
                 spacing=dp(4),
                 padding=(dp(5), dp(3))
             )
             effects_box.bind(minimum_height=effects_box.setter("height"))
+            category_panel.add_widget(effects_box)
 
             def toggle_category(
-                button, panel=effects_box, title=category_title,
-                count=len(effects_in_category)
+                button, panel=category_panel, inner=effects_box,
+                title=category_title, count=len(effects_in_category)
             ):
                 if panel.height <= dp(1):
-                    panel.height = panel.minimum_height
+                    panel.height = inner.height + dp(4)
                     button.text = f"-  {title} ({count})"
                 else:
                     panel.height = 0
@@ -192,7 +198,7 @@ class PyRP360App(App):
                 )
                 self.effect_buttons[name] = effect_button
                 effects_box.add_widget(effect_button)
-            effect_list.add_widget(effects_box)
+            effect_list.add_widget(category_panel)
 
         self.refresh_effect_buttons()
         category_scroll.add_widget(effect_list)
@@ -943,7 +949,7 @@ class PyRP360App(App):
                 usb.request_usb_permission(pedal)
                 self.show_message(
                     "USB Permission Required",
-                    "Allow Android's USB prompt, then tap Save to Slot 54 again."
+                    "Allow Android's USB prompt, then choose the user slot again."
                 )
                 return
 
