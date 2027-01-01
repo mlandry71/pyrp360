@@ -183,9 +183,15 @@ class PyRP360App(App):
                 spacing=dp(4),
                 padding=(dp(4), dp(2))
             )
-            category_box.bind(
-                minimum_height=category_box.setter("height")
+            effects_box = BoxLayout(
+                orientation="vertical",
+                size_hint_y=None,
+                spacing=dp(4)
             )
+            effects_box.bind(
+                minimum_height=effects_box.setter("height")
+            )
+            category_box.add_widget(effects_box)
 
             category_button = Button(
                 text=f"▶ {category_title} ({len(effects_in_category)})",
@@ -226,7 +232,7 @@ class PyRP360App(App):
                     self.show_effect(n)
                 )
                 self.effect_buttons[name] = button
-                category_box.add_widget(button)
+                effects_box.add_widget(button)
 
             effect_list.add_widget(category_box)
 
