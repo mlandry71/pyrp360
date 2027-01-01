@@ -1,4 +1,3 @@
-
 import json
 import time
 from pathlib import Path
@@ -439,7 +438,6 @@ class PyRP360App(App):
                     serial_port.close()
                 except Exception:
                     pass
-
     def send_preset_confirmation(self):
         """Confirm sending the loaded preset to the RP360's active buffer."""
         if not isinstance(self.imported_preset, dict):
@@ -1163,7 +1161,6 @@ class PyRP360App(App):
             "Preset Loaded",
             "The preset settings have been loaded into the editor."
         )
-
     def show_message(self, title, message):
         content = BoxLayout(
             orientation="vertical",
@@ -1448,6 +1445,13 @@ class PyRP360App(App):
 
         def toggle_effect(instance):
             new_state = not self.imported_enabled.get(name, False)
+            effect_type = name.split(".", 1)[0]
+
+            if new_state:
+                for effect_name in list(self.imported_enabled):
+                    if effect_name.split(".", 1)[0] == effect_type:
+                        self.imported_enabled[effect_name] = False
+
             self.imported_enabled[name] = new_state
 
             status_label.text = (
