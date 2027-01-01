@@ -56,97 +56,94 @@ class PyRP360App(App):
 
         root = BoxLayout(
             orientation="vertical",
-            padding=(10, dp(40), 10, 10),
-            spacing=6
+            padding=dp(8),
+            spacing=dp(6)
         )
 
         header = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            height=198,
-            spacing=4
+            height=dp(178),
+            spacing=dp(4)
         )
 
         header.add_widget(Label(
             text="PyRP360",
-            font_size="28sp",
+            font_size="25sp",
+            bold=True,
             size_hint_y=None,
-            height=dp(54)
+            height=dp(38)
         ))
 
-        action_row = BoxLayout(
-            orientation="horizontal",
-            size_hint_y=None,
-            height=dp(56),
-            spacing=dp(8)
-        )
+        def make_action_row(left_text, left_action, right_text, right_action):
+            row = BoxLayout(
+                orientation="horizontal",
+                size_hint_y=None,
+                height=dp(42),
+                spacing=dp(6)
+            )
+            left_button = Button(
+                text=left_text,
+                font_size="15sp",
+                background_normal="",
+                background_color=(0.20, 0.30, 0.43, 1)
+            )
+            right_button = Button(
+                text=right_text,
+                font_size="15sp",
+                background_normal="",
+                background_color=(0.20, 0.30, 0.43, 1)
+            )
+            left_button.bind(on_release=lambda btn: left_action())
+            right_button.bind(on_release=lambda btn: right_action())
+            row.add_widget(left_button)
+            row.add_widget(right_button)
+            return row
 
-        save_button = Button(text="Save")
-        save_button.bind(
-            on_release=lambda btn: self.save_preset_popup()
-        )
-
-        manage_button = Button(text="Presets")
-        manage_button.bind(
-            on_release=lambda btn: self.manage_presets_popup()
-        )
-
-        import_button = Button(text="Import")
-        import_button.bind(
-            on_release=lambda btn: self.import_sample_preset()
-        )
-
-        usb_button = Button(text="USB")
-        usb_button.bind(
-            on_release=lambda btn: self.check_usb_device()
-        )
-
-        action_row.add_widget(save_button)
-        action_row.add_widget(manage_button)
-        action_row.add_widget(import_button)
-        action_row.add_widget(usb_button)
-
-        send_row = BoxLayout(
-            orientation="horizontal",
-            size_hint_y=None,
-            height=dp(54),
-            spacing=dp(8)
-        )
-
-        send_button = Button(text="Send to Pedal")
-        send_button.bind(
-            on_release=lambda btn: self.send_preset_confirmation()
-        )
-        send_row.add_widget(send_button)
-
-        memory_row = BoxLayout(
-            orientation="horizontal",
-            size_hint_y=None,
-            height=dp(54),
-            spacing=dp(8)
-        )
-        memory_button = Button(text="Save to Slot 54")
-        memory_button.bind(
-            on_release=lambda btn: self.save_to_slot_54_confirmation()
-        )
-        memory_row.add_widget(memory_button)
-
-        header.add_widget(action_row)
-        header.add_widget(send_row)
-        header.add_widget(memory_row)
+        header.add_widget(make_action_row(
+            "Save Preset", self.save_preset_popup,
+            "My Presets", self.manage_presets_popup
+        ))
+        header.add_widget(make_action_row(
+            "Import Preset", self.import_sample_preset,
+            "USB / Pedal", self.check_usb_device
+        ))
+        header.add_widget(make_action_row(
+            "Send to Pedal", self.send_preset_confirmation,
+            "Save to Slot 54", self.save_to_slot_54_confirmation
+        ))
         root.add_widget(header)
 
-        effect_scroll = ScrollView(size_hint_y=0.42)
+        main_scroll = ScrollView(
+            do_scroll_x=False,
+            do_scroll_y=True,
+            scroll_distance=dp(20),
+            bar_width=dp(5)
+        )
+
+        page = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            spacing=dp(10),
+            padding=(dp(2), dp(4))
+        )
+        page.bind(minimum_height=page.setter("height"))
+
+        page.add_widget(Label(
+            text="1. Open a category, then choose an effect.",
+            font_size="16sp",
+            size_hint_y=None,
+            height=dp(34),
+            halign="left",
+            valign="middle"
+        ))
 
         effect_list = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=3
+            spacing=dp(5)
         )
-
-        effect_list.bind(
-            minimum_height=effect_list.setter("height")
-        )
+        effect_list.bind(minimum_height=effect_list.setter("height"))
 
         self.effect_buttons = {}
         category_names = {
@@ -172,35 +169,31 @@ class PyRP360App(App):
             key=lambda item: category_names.get(item, item.upper())
         ):
             effects_in_category = grouped_effects[category]
-            category_title = category_names.get(
-                category, category.upper()
-            )
+            category_title = category_names.get(category, category.upper())
 
             category_box = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
                 height=0,
-                spacing=dp(4),
-                padding=(dp(4), dp(2))
+                spacing=dp(5),
+                padding=(dp(4), dp(3))
             )
             effects_box = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
-                spacing=dp(4)
+                spacing=dp(5)
             )
-            effects_box.bind(
-                minimum_height=effects_box.setter("height")
-            )
+            effects_box.bind(minimum_height=effects_box.setter("height"))
             category_box.add_widget(effects_box)
 
             category_button = Button(
-                text=f"▶ {category_title} ({len(effects_in_category)})",
+                text=f"+  {category_title} ({len(effects_in_category)})",
                 size_hint_y=None,
-                height=dp(56),
+                height=dp(52),
                 font_size="18sp",
                 bold=True,
                 background_normal="",
-                background_color=(0.20, 0.25, 0.34, 1)
+                background_color=(0.18, 0.25, 0.36, 1)
             )
 
             def toggle_category(
@@ -209,10 +202,10 @@ class PyRP360App(App):
             ):
                 if panel.height == 0:
                     panel.height = panel.minimum_height
-                    button.text = f"▼ {title} ({count})"
+                    button.text = f"-  {title} ({count})"
                 else:
                     panel.height = 0
-                    button.text = f"▶ {title} ({count})"
+                    button.text = f"+  {title} ({count})"
 
             category_button.bind(on_release=toggle_category)
             effect_list.add_widget(category_button)
@@ -221,15 +214,15 @@ class PyRP360App(App):
                 button = Button(
                     text=name,
                     size_hint_y=None,
-                    height=dp(54),
-                    font_size="17sp",
+                    height=dp(52),
+                    font_size="16sp",
                     halign="left",
                     padding=(dp(14), 0),
-                    background_normal=""
+                    background_normal="",
+                    background_color=(0.16, 0.17, 0.20, 1)
                 )
                 button.bind(
-                    on_release=lambda btn, n=name:
-                    self.show_effect(n)
+                    on_release=lambda btn, n=name: self.show_effect(n)
                 )
                 self.effect_buttons[name] = button
                 effects_box.add_widget(button)
@@ -237,22 +230,34 @@ class PyRP360App(App):
             effect_list.add_widget(category_box)
 
         self.refresh_effect_buttons()
-        effect_scroll.add_widget(effect_list)
-        root.add_widget(effect_scroll)
+        page.add_widget(effect_list)
+
+        page.add_widget(Label(
+            text="2. Adjust the selected effect below. Scroll this page to reach it.",
+            font_size="16sp",
+            size_hint_y=None,
+            height=dp(42),
+            halign="left",
+            valign="middle"
+        ))
 
         self.details = BoxLayout(
             orientation="vertical",
-            size_hint_y=0.58,
-            spacing=6
-        )
-
-        self.details.add_widget(Label(
-            text="Select an effect above.",
             size_hint_y=None,
-            height=35
+            spacing=dp(8),
+            padding=(dp(4), dp(4))
+        )
+        self.details.bind(minimum_height=self.details.setter("height"))
+        self.details.add_widget(Label(
+            text="No effect selected yet. Open a category above and tap an effect.",
+            font_size="16sp",
+            size_hint_y=None,
+            height=dp(58)
         ))
+        page.add_widget(self.details)
 
-        root.add_widget(self.details)
+        main_scroll.add_widget(page)
+        root.add_widget(main_scroll)
 
         return root
 
@@ -1482,19 +1487,20 @@ class PyRP360App(App):
         popup.open()
 
     def refresh_effect_buttons(self):
-        """Update the effect list so enabled effects are easy to identify."""
+        """Use clear text and color to show which effects are enabled."""
         for effect_name, button in getattr(
             self, "effect_buttons", {}
         ).items():
             enabled = self.imported_enabled.get(effect_name) is True
             button.text = (
-                f"●  {effect_name}" if enabled
-                else f"○  {effect_name}"
+                f"[ON]   {effect_name}" if enabled
+                else f"[OFF]  {effect_name}"
             )
             button.background_color = (
-                (0.10, 0.48, 0.22, 1) if enabled
-                else (0.16, 0.17, 0.20, 1)
+                (0.08, 0.42, 0.20, 1) if enabled
+                else (0.18, 0.19, 0.23, 1)
             )
+            button.color = (1, 1, 1, 1)
 
     def show_effect(self, name):
 
@@ -1561,13 +1567,11 @@ class PyRP360App(App):
         toggle_button.bind(on_release=toggle_effect)
         self.details.add_widget(toggle_button)
 
-        scroll = ScrollView(scroll_distance=40)
-
         controls = BoxLayout(
             orientation="vertical",
             size_hint_y=None,
-            spacing=10,
-            padding=5
+            spacing=dp(12),
+            padding=dp(6)
         )
 
         controls.bind(
@@ -1708,8 +1712,7 @@ class PyRP360App(App):
                     height=35
                 ))
 
-        scroll.add_widget(controls)
-        self.details.add_widget(scroll)
+        self.details.add_widget(controls)
 
 
 if __name__ == "__main__":
