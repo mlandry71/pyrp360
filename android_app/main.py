@@ -105,12 +105,20 @@ class PyRP360App(App):
         ))
         root.add_widget(header)
 
-        root.add_widget(Label(
+        category_heading = Label(
             text="EFFECT CATEGORIES — tap a heading to expand or collapse",
-            font_size="15sp",
+            font_size="14sp",
             size_hint_y=None,
-            height=dp(30)
-        ))
+            height=dp(42),
+            halign="center",
+            valign="middle"
+        )
+        category_heading.bind(
+            width=lambda instance, width: setattr(
+                instance, "text_size", (width, None)
+            )
+        )
+        root.add_widget(category_heading)
 
         category_scroll = ScrollView(
             do_scroll_x=False,
@@ -154,45 +162,37 @@ class PyRP360App(App):
                 background_normal="",
                 background_color=(0.18, 0.25, 0.36, 1)
             )
-            category_panel = BoxLayout(
-                orientation="vertical",
-                size_hint_y=None,
-                height=0,
-                padding=(dp(2), dp(2))
-            )
             effects_box = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
+                height=0,
                 spacing=dp(4),
                 padding=(dp(5), dp(3))
             )
-            effects_box.bind(minimum_height=effects_box.setter("height"))
-            category_panel.add_widget(effects_box)
 
             expanded = {"value": False}
 
-            def update_category_height(
-                inner, height, panel=category_panel, state=expanded
+            def update_effects_height(
+                inner, minimum_height, state=expanded
             ):
                 if state["value"]:
-                    panel.height = height + dp(4)
+                    inner.height = minimum_height
 
             effects_box.bind(
-                height=update_category_height
+                minimum_height=update_effects_height
             )
 
             def toggle_category(
-                button, panel=category_panel, inner=effects_box,
-                state=expanded, title=category_title,
-                count=len(effects_in_category)
+                button, inner=effects_box, state=expanded,
+                title=category_title, count=len(effects_in_category)
             ):
                 if not state["value"]:
                     state["value"] = True
-                    panel.height = inner.height + dp(4)
+                    inner.height = inner.minimum_height
                     button.text = f"-  {title} ({count})"
                 else:
                     state["value"] = False
-                    panel.height = 0
+                    inner.height = 0
                     button.text = f"+  {title} ({count})"
 
             category_button.bind(on_release=toggle_category)
@@ -213,18 +213,26 @@ class PyRP360App(App):
                 )
                 self.effect_buttons[name] = effect_button
                 effects_box.add_widget(effect_button)
-            effect_list.add_widget(category_panel)
+            effect_list.add_widget(effects_box)
 
         self.refresh_effect_buttons()
         category_scroll.add_widget(effect_list)
         root.add_widget(category_scroll)
 
-        root.add_widget(Label(
+        selected_heading = Label(
             text="SELECTED EFFECT — adjust its settings here",
-            font_size="15sp",
+            font_size="14sp",
             size_hint_y=None,
-            height=dp(30)
-        ))
+            height=dp(42),
+            halign="center",
+            valign="middle"
+        )
+        selected_heading.bind(
+            width=lambda instance, width: setattr(
+                instance, "text_size", (width, None)
+            )
+        )
+        root.add_widget(selected_heading)
         details_scroll = ScrollView(
             do_scroll_x=False,
             do_scroll_y=True,
